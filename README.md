@@ -14,7 +14,8 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Audio converted to 16 kHz FLAC, cut into segments, 5 folds | done |
 | Mel and linear spectrograms exported for Kaggle | done |
 | Pitch (CREPE) for all 18,429 segments | running on a local GPU, ~5 h |
-| CNN training on Kaggle, mel + linear | ready to start |
+| Linear size test (224 × 224 vs. stored size) | done, stored size wins |
+| CNN training on Kaggle, mel + linear | running |
 | CNN training on Kaggle, pitch | waits for the pitch step |
 | Comparison of results, prototype app | later |
 
@@ -59,10 +60,9 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | **Linear spectrogram** | loudness over time with evenly spaced frequencies, 0–4 kHz | 512 × 375 |
 | **Pitch** | which notes are played, measured from the recording's tonic, for each 1-second window | 160 × 30 |
 
-Each column is 80 ms. All three are stored as 8-bit images (0–255). Mel is trained at its stored size
-(128 × 375). Pitch is enlarged to 224 × 224 (it is too small for the networks otherwise). Linear is resized to
-224 × 224 unless a one-fold test (224 × 224 vs. the stored 512 × 375, in the notebook) shows the full size is
-clearly better.
+Each column is 80 ms. All three are stored as 8-bit images (0–255). Mel and linear are trained at their
+stored size (128 × 375 and 512 × 375). Pitch is enlarged to 224 × 224 (it is too small for the networks
+otherwise). In the notebook this is `SIZES = ['mel=0', 'linear=0', 'pitch=224']` (0 = stored size).
 
 The pitch input is the most important one for makam. The melody is tracked with **CREPE** (a neural pitch
 tracker). The **tonic** (the karar note) is found from the end of each recording, and every note is measured
@@ -83,6 +83,36 @@ one octave, and `pd.npy`, three octaves) are exported too.
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
   (for later analysis by recording type). `summary.csv` collects all runs.
+
+## Findings so far
+
+**1. Measuring pitch from the tonic matters most.** With a simple classifier (kNN), the tonic-aligned pitch
+histogram scores macro F1 0.68 per recording, against 0.43 for a histogram measured from a fixed pitch (details at
+the end of this file).
+
+**2. Shrinking the linear spectrogram to 224 × 224 loses a lot.** ResNet-18, supervised, fold 0, linear input:
+
+| Linear input | Accuracy | Macro F1 | Training time (Kaggle T4) |
+|---|---|---|---|
+| 224 × 224 (standard image size) | 0.48 | 0.48 | 5 min |
+| 512 × 375 (stored size) | 0.57 | 0.57 | 15 min |
+
+The stored size was ahead at every check (epoch 5: 0.49 vs 0.37 F1, epoch 10: 0.55 vs 0.46). At 224 rows each
+row covers about 18 Hz, too coarse for the small intervals that separate makams. All linear runs therefore use
+the stored size, at about three times the training time.
+
+**3. The CNN already beats the simple baselines.** 0.57 per segment on linear, against 0.30 for logistic regression
+on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, per segment).
+
+**4. The models overfit.** Training loss falls to about 0.03 while test accuracy stays near 0.57: the networks fit
+the training recordings far better than new ones. Recording-level folds keep the test numbers honest; stronger
+regularisation is a possible later improvement.
+
+These are single runs on one fold. The final comparison uses the average over all five folds.
+
+**Open question for the design:** the supervised runs use all labels and the semi-supervised runs 20%. That
+comparison shows mostly the cost of fewer labels. Adding *supervised on the same 20%* would show what the
+semi-supervised method itself adds (45 extra, short runs).
 
 ## How to run
 
