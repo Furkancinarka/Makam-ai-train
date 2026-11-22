@@ -1,0 +1,13 @@
+# Python 3.11 ile test edildi.
+# torch'u önce CUDA sürümünüze uygun komutla kurun (https://pytorch.org/get-started/locally/),
+# aksi halde pip CPU sürümünü kurar ve CREPE f0 çıkarımı çok yavaşlar.
+torch>=2.4
+torchcrepe>=0.0.24
+librosa>=0.11
+soundfile>=0.13
+soxr>=1.0
+numpy>=2.0
+pandas>=2.2
+scipy>=1.13
+scikit-learn>=1.5
+matplotlib>=3.9
