@@ -15,7 +15,8 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Mel and linear spectrograms exported for Kaggle | done |
 | Pitch (CREPE) for all 18,429 segments | running on a local GPU, ~5 h |
 | Linear size test (224 × 224 vs. stored size) | done, stored size wins |
-| CNN training on Kaggle, mel + linear | running |
+| CNN training on Kaggle, mel + linear, supervised | running |
+| Semi-supervised method | not working yet (see findings), fix planned |
 | CNN training on Kaggle, pitch | waits for the pitch step |
 | Comparison of results, prototype app | later |
 
@@ -104,15 +105,54 @@ the stored size, at about three times the training time.
 **3. The CNN already beats the simple baselines.** 0.57 per segment on linear, against 0.30 for logistic regression
 on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, per segment).
 
-**4. The models overfit.** Training loss falls to about 0.03 while test accuracy stays near 0.57: the networks fit
-the training recordings far better than new ones. Recording-level folds keep the test numbers honest; stronger
-regularisation is a possible later improvement.
+**4. Mel results (supervised, stored size 128 × 375):**
 
-These are single runs on one fold. The final comparison uses the average over all five folds.
+| Model | Fold 0 F1 | Fold 1 F1 | Time per run |
+|---|---|---|---|
+| ResNet-18 (pretrained) | 0.43 | 0.43 | 4 min |
+| EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 9 min |
+| Custom CNN (from scratch) | 0.55 | 0.48 at epoch 10 (running) | 8 min |
 
-**Open question for the design:** the supervised runs use all labels and the semi-supervised runs 20%. That
-comparison shows mostly the cost of fewer labels. Adding *supervised on the same 20%* would show what the
-semi-supervised method itself adds (45 extra, short runs).
+- Mel is weaker than linear (ResNet-18: 0.43 vs. 0.57), as in Denli's baselines.
+- The results agree across folds, which suggests they are stable.
+- **The small CNN trained from scratch beats both pretrained models on mel** by more than 10 points.
+
+**5. The pretrained models overfit.** ResNet-18 and EfficientNet push the training loss to about 0.03 while test
+accuracy stays near 0.4–0.57: they memorise the training recordings. The custom CNN ends at a training loss of about
+0.5 and generalises better, which is likely why it wins on mel. ImageNet pretraining does not help much on these
+spectrograms as currently trained.
+
+**6. The semi-supervised method does not work yet.** First results (mel, fold 0):
+
+| Model | Semi-supervised F1 | Supervised F1 (all labels) |
+|---|---|---|
+| ResNet-18 | 0.15 | 0.43 |
+| EfficientNet-B0 | 0.14 | 0.38 |
+| Custom CNN | 0.20 at epoch 5 (running) | 0.55 |
+
+The training log shows why. After two epochs on the labelled 20%, the model starts labelling the unlabelled
+segments itself. Only about half of its own labels are right, and that share keeps falling (56% → 38%) while it
+uses more and more of them (43% → 85% of the unlabelled data). It ends up training on its own mistakes
+(*confirmation bias*). These results are not usable and will be rerun after the fix.
+
+These are single runs on one or two folds. The final comparison uses the average over all five folds.
+
+## Planned changes (based on the findings)
+
+1. **Fix semi-supervised training:** take pseudo-labels from a slowly updated copy of the model (EMA teacher),
+   raise the confidence threshold to 0.95, train longer on the labelled data first and raise the weight of the
+   pseudo-labels gradually, and stop a few classes from taking over.
+2. **Add a "supervised on the same 20%" baseline.** Comparing semi-supervised (20% labels) with supervised (100%)
+   mostly shows the cost of fewer labels. The fair question is what semi-supervised adds over the same 20%.
+3. **Reduce overfitting of the pretrained models:** mixup, label smoothing, more weight decay and a lower learning
+   rate for the pretrained layers. Any choice of epochs is made on a validation split inside the training folds,
+   never on the test fold.
+4. **Report results per recording as well as per segment** (vote over a recording's segments). This needs no
+   retraining, and it matches how the prototype will be used.
+5. **Test the pitch input size** on one fold (1-second vs. half-second windows), as was done for linear.
+
+Changes 1 and 3 change training, so the affected runs will be redone. Each is tested on one fold before using
+Kaggle time. The data, folds and mel/linear input sizes stay as they are.
 
 ## How to run
 
