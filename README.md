@@ -7,18 +7,38 @@ advisor Dr. Ahmet Elbir.
 This branch (`furkan`) holds the **CNN half** of the experiments. The ViT half is done separately.
 Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `test` branch).
 
-## Status (22 November 2026)
+## Status (23 November 2026)
 
 | Step | State |
 |---|---|
 | Audio converted to 16 kHz FLAC, cut into segments, 5 folds | done |
-| Mel and linear spectrograms exported for Kaggle | done |
-| Pitch (CREPE) for all 18,429 segments | running on a local GPU, ~5 h |
-| Linear size test (224 × 224 vs. stored size) | done, stored size wins |
-| CNN training on Kaggle, mel + linear, supervised | running |
-| Semi-supervised method | not working yet (see findings), fix planned |
-| CNN training on Kaggle, pitch | waits for the pitch step |
-| Comparison of results, prototype app | later |
+| Mel, linear and pitch (CREPE) exported for Kaggle | done |
+| Linear size test (224 × 224 vs. stored size) | done: stored size wins |
+| Semi-supervised: first method | failed (see findings), kept in `results/` for the report |
+| Semi-supervised: fixed method, checked on fold 0 | slightly better than its baseline for the custom CNN only; not in the grid yet |
+| CNN grid on Kaggle: 3 models × 3 inputs × (all labels, 20% labels) × 5 folds = 90 runs | running (second session) |
+| Per-recording results, robustness analysis, prototype app | later |
+
+## Current outlook
+
+![Mel results per fold](docs/figures/mel_supervised_by_fold.png)
+
+![CNNs vs. simple baselines](docs/figures/baselines_vs_cnn.png)
+
+In short, after the first two Kaggle sessions:
+
+- **The CNNs beat every simple baseline.** About 0.56 macro F1 per 30-second segment, against 0.25–0.50 for
+  Denli's logistic-regression and kNN baselines. Chance with 20 makams is 0.05.
+- **A small CNN trained from scratch beats the ImageNet-pretrained models** on mel, on every fold (0.56 vs. 0.43
+  and 0.39). The pretrained models memorise the training recordings (see *overfitting* below).
+- **Input size matters for the linear spectrogram:** keeping its full stored size is worth 9 points.
+- **Labels matter a lot, and semi-supervised learning has not made up for it yet.** With only 20% of the labels the
+  scores fall to 0.17–0.26; the semi-supervised method adds 2 points for the custom CNN and nothing for ResNet-18.
+- **Still open:** the pitch input (being trained now; it was the strongest input for the simple baselines), the
+  five-fold averages for every model and input, and results per whole recording, which should be clearly higher.
+
+All numbers are on recordings the model never saw during training, but from the same collection. How well this
+carries over to recordings from other sources is not tested yet.
 
 ## The data
 
@@ -73,17 +93,19 @@ one octave, and `pd.npy`, three octaves) are exported too.
 
 ## The CNN experiments
 
-**3 models × 3 inputs × 2 approaches × 5 folds = 90 runs.**
+**3 models × 3 inputs × 2 label settings × 5 folds = 90 runs** (semi-supervised runs come on top once the method
+is settled).
 
 - **Models:** ResNet-18 and EfficientNet-B0 (pretrained on ImageNet, fine-tuned), and a small CNN trained from
-  scratch (5 convolution blocks, ~1.6 M parameters).
-- **Supervised:** all training labels are used.
-- **Semi-supervised:** only 20% of the training recordings keep their labels; the rest are treated as
-  unlabelled. The model labels them itself and learns from the labels it is confident about (≥ 90%),
-  using a FixMatch-style setup (a lightly changed copy gives the label, a heavily changed copy learns it).
+  scratch (5 convolution blocks, ~2.4 M parameters).
+- **All labels (`sup`):** every training segment comes with its makam.
+- **20% labels (`sup20`):** only 20% of the training recordings keep their label, the rest is not used. This is the
+  baseline that semi-supervised learning has to beat.
+- **Semi-supervised (`semi`):** the same 20% labels, plus the other 80% of the training recordings without labels.
+  The model labels those itself (*pseudo-labels*) and learns from the guesses it is very sure about.
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
-  (for later analysis by recording type). `summary.csv` collects all runs.
+  (for later analysis by recording type). `summary.csv` collects all runs; copies are kept in `results/`.
 
 ## Findings so far
 
@@ -91,19 +113,16 @@ one octave, and `pd.npy`, three octaves) are exported too.
 histogram scores macro F1 0.68 per recording, against 0.43 for a histogram measured from a fixed pitch (details at
 the end of this file).
 
-**2. Shrinking the linear spectrogram to 224 × 224 loses a lot.** ResNet-18, supervised, fold 0, linear input:
+**2. Shrinking the linear spectrogram to 224 × 224 loses a lot.**
 
-| Linear input | Accuracy | Macro F1 | Training time (Kaggle T4) |
-|---|---|---|---|
-| 224 × 224 (standard image size) | 0.48 | 0.48 | 5 min |
-| 512 × 375 (stored size) | 0.57 | 0.57 | 15 min |
+![Linear input size](docs/figures/linear_input_size.png)
 
-The stored size was ahead at every check (epoch 5: 0.49 vs 0.37 F1, epoch 10: 0.55 vs 0.46). At 224 rows each
-row covers about 18 Hz, too coarse for the small intervals that separate makams. All linear runs therefore use
-the stored size, at about three times the training time.
+ResNet-18, supervised, fold 0. The stored size was ahead at every check (epoch 5: 0.49 vs 0.37 F1, epoch 10: 0.55
+vs 0.46). At 224 rows each row covers about 18 Hz, too coarse for the small intervals that separate makams. All
+linear runs therefore use the stored size (512 × 375), at about three times the training time.
 
-**3. The CNN already beats the simple baselines.** 0.57 per segment on linear, against 0.30 for logistic regression
-on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, per segment).
+**3. The CNNs beat the simple baselines** (figure above, under *Current outlook*): 0.56–0.57 per segment, against
+0.30 for logistic regression on the same inputs and 0.50 for kNN on the pitch histogram.
 
 **4. Mel results (supervised, stored size 128 × 375), macro F1 on the test fold:**
 
@@ -113,78 +132,71 @@ on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, pe
 | ResNet-18 (pretrained) | 0.43 | 0.43 | 0.40 | 0.45 | 0.44 | 0.43 | 4 min |
 | EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 0.37 | 0.40 | – | 0.39 | 9 min |
 
-(– = not finished in the first Kaggle session. All numbers: `results/session1_kaggle.csv`.)
+(– = not finished in the first Kaggle session. Numbers: `results/session1_kaggle.csv`.)
 
-What a supervised run does: the network sees the 14,700 or so training segments of four folds once per *epoch*,
-15 epochs in total, adjusting its weights after every 32 segments to reduce its error (the *loss*). Every 5 epochs it
-is tested on the fifth fold, which it never trains on. The number reported is the test score after epoch 15; the test
-fold is never used to pick the best epoch.
+What a supervised run does: the network sees the ~14,700 training segments of four folds once per *epoch*, 15
+epochs in total, adjusting its weights after every 32 segments to reduce its error (the *loss*). Every 5 epochs it
+is tested on the fifth fold, which it never trains on. The reported number is the test score after epoch 15; the
+test fold is never used to pick the best epoch.
 
-- **The small CNN trained from scratch beats both pretrained models on every fold, by about 13 points.** It is not
-  a lucky fold.
-- The folds differ by at most 5 points (ResNet-18: 0.40–0.45).
+- **The small CNN trained from scratch beats both pretrained models on every fold, by about 13 points.**
+- The folds differ by at most 5 points (ResNet-18: 0.40–0.45), so the averages are stable.
+- Rerunning ResNet-18 on fold 0 in the second session gave 0.430 instead of 0.428: the training is reproducible.
 - Mel is weaker than linear (ResNet-18 on fold 0: 0.43 vs. 0.57), as in Denli's baselines.
 
-**5. The pretrained models overfit.** In the log, ResNet-18's training loss falls from 2.8 to 0.03 over 15 epochs:
-it gets almost every training segment right. Its test score meanwhile stops near 0.42. The network has memorised the
-training recordings instead of learning what makes a makam. EfficientNet behaves the same way (training loss
-0.14–0.15). The custom CNN ends at a training loss of about 0.5–0.6: it fits the training data less tightly and does
-better on new recordings. ImageNet pretraining (learnt on photos) does not help on these spectrograms as currently
-trained.
+**5. The pretrained models overfit.**
 
-**6. The semi-supervised method does not work yet.** Macro F1 on the test fold (mel):
+![Overfitting](docs/figures/overfitting.png)
 
-| Model | Fold 0 | Fold 1 | Supervised, all labels (mean) |
+ResNet-18's training loss falls from 2.8 to 0.03: it gets almost every training segment right, while its test score
+stops near 0.43. It memorises the training recordings instead of learning what makes a makam. EfficientNet does the
+same. The custom CNN ends at a training loss of about 0.5 and does better on new recordings. ImageNet pretraining
+(learnt on photos) does not help on these spectrograms as currently trained.
+
+**6. Labels matter a lot; semi-supervised learning only helps a little, and only for the custom CNN.**
+
+![Label budget and semi-supervised](docs/figures/label_budget_semi.png)
+
+Mel, fold 0. With 20% of the labels (`sup20`, dashed line) ResNet-18 falls from 0.43 to 0.17 and the custom CNN
+from 0.55 to 0.26. Adding the other 80% of the recordings without labels (semi-supervised):
+
+| Model | 20% labels | + semi, first method | + semi, fixed method |
 |---|---|---|---|
-| Custom CNN | 0.28 | not finished | 0.56 |
-| ResNet-18 | 0.15 | 0.15 | 0.43 |
-| EfficientNet-B0 | 0.14 | 0.16 | 0.39 |
+| Custom CNN | 0.263 | 0.284 | **0.285** |
+| ResNet-18 | **0.170** | 0.150 | 0.157 |
 
-What a semi-supervised run does, step by step:
+How semi-supervised training works here: the network first trains on the labelled 20% only. Then each unlabelled
+segment is shown twice, almost unchanged and heavily altered (shifted in time, parts masked out). If the model is
+very sure about the unchanged copy, that guess becomes a *pseudo-label* and the network learns to give the same
+answer for the altered copy.
 
-1. Only 20% of the training recordings keep their makam label (about 2,950 segments). The other 80% are treated as
-   if nobody knew their makam.
-2. **Epochs 1–2:** the network trains on the labelled 20% only. It learns them almost perfectly (ResNet-18's loss
-   drops from 2.2 to 0.4 in two epochs): it already starts memorising them.
-3. **From epoch 3:** each unlabelled segment is shown to the network twice, once almost unchanged and once heavily
-   altered (shifted in time, parts masked out). If the network is at least 90% sure about the unchanged copy, that
-   guess becomes a *pseudo-label*, and the network is trained to give the same answer for the altered copy.
+![Pseudo-label drift](docs/figures/pseudo_label_drift.png)
 
-What went wrong, from the log (ResNet-18, fold 0):
+What goes wrong: as training goes on, the model labels more and more of the unlabelled segments itself, while
+fewer of those labels are right (*confirmation bias*: it learns from its own mistakes). The first method drifted
+from the start (ResNet-18: 43% → 85% used, 56% → 38% correct). The fixed method (a slowly updated "teacher" copy of
+the network makes the guesses, a stricter 95% threshold, a longer labelled-only start, and a correction that stops
+a few makams from taking over) holds steady for several epochs, then drifts too, more slowly. The custom CNN, which
+is less over-confident, keeps its guesses more accurate (up to 81% correct) and ends 2 points above its baseline.
 
-| Epoch | Unlabelled segments used | Of those, guessed correctly |
-|---|---|---|
-| 3 | 43% | 56% |
-| 5 | 56% | 49% |
-| 10 | 75% | 41% |
-| 15 | 85% | 38% |
+*Correction:* an earlier version of this README said the first method ended "far below" what the same 20% labels
+reach alone. Measured, it is about equal (0.15 vs. 0.17); it did not help, but did not do much harm either.
 
-The network becomes more confident (it uses more and more of its own guesses) while the guesses get worse. Every
-wrong guess it trains on makes the next guesses more wrong. By the end it mostly learns its own mistakes, and the
-test score falls to 0.15, far below what it reached with the same 20% alone. This is called *confirmation bias*.
-The custom CNN suffers less (its guesses stay about 55–60% correct and it ends at 0.28) because it learns more
-slowly and is less over-confident, but it is still far below its supervised 0.55.
+These are single-fold results; a ±2-point difference can be noise. The grid now runs `sup` and `sup20` for all
+models and inputs; semi-supervised is left out until it clearly beats `sup20`.
 
-These results are not usable and will be rerun after the fix.
+## Next steps
 
-These are runs on one to five folds. The final comparison uses the average over all five folds.
-
-## Planned changes (based on the findings)
-
-1. **Fix semi-supervised training:** take pseudo-labels from a slowly updated copy of the model (EMA teacher),
-   raise the confidence threshold to 0.95, train longer on the labelled data first and raise the weight of the
-   pseudo-labels gradually, and stop a few classes from taking over.
-2. **Add a "supervised on the same 20%" baseline.** Comparing semi-supervised (20% labels) with supervised (100%)
-   mostly shows the cost of fewer labels. The fair question is what semi-supervised adds over the same 20%.
-3. **Reduce overfitting of the pretrained models:** mixup, label smoothing, more weight decay and a lower learning
-   rate for the pretrained layers. Any choice of epochs is made on a validation split inside the training folds,
-   never on the test fold.
-4. **Report results per recording as well as per segment** (vote over a recording's segments). This needs no
-   retraining, and it matches how the prototype will be used.
-5. **Test the pitch input size** on one fold (1-second vs. half-second windows), as was done for linear.
-
-Changes 1 and 3 change training, so the affected runs will be redone. Each is tested on one fold before using
-Kaggle time. The data, folds and mel/linear input sizes stay as they are.
+1. **Finish the grid** (all models × mel, linear, pitch × all labels / 20% labels × 5 folds) on Kaggle.
+2. **Results per recording** (vote over a recording's segments), from the saved predictions, no retraining.
+3. **Semi-supervised, next try:** vote the pseudo-label over all segments of an unlabelled recording (they share
+   one makam, and knowing which segments belong together is not a label), and/or raise the labelled share. Then run
+   it for all folds, at least for the custom CNN.
+4. **Reduce overfitting of the pretrained models:** mixup, label smoothing, more weight decay, a lower learning rate
+   for the pretrained layers. Any choice of epochs is made on a validation split inside the training folds.
+5. **Pitch input size test** (1-second vs. half-second windows) on one fold.
+6. **Robustness:** check how many artists appear in both training and test folds, and test on recordings from
+   other sources.
 
 ## How to run
 
@@ -201,13 +213,14 @@ python src/export_features.py --stage all --out kaggle_dataset_v2
 
 `--stage spectro` exports only mel and linear (no pitch needed), `--stage pitch` adds the pitch files later.
 
-**2. Train on Kaggle.** Upload `kaggle_dataset_v2/` as a private dataset. Open `notebooks/kaggle_cnn.ipynb`,
-attach the dataset, choose **GPU T4 x2**, turn **Internet on** (pretrained weights) and run all cells.
-Set `DATA_TYPES` in the third cell to choose which inputs to train.
+**2. Train on Kaggle.** Upload `kaggle_dataset_v2/` as a private dataset. Import `notebooks/kaggle_cnn.ipynb`,
+attach the dataset, choose **GPU T4 x2**, turn **Internet on** (pretrained weights), then
+**Save Version → Save & Run All**. The notebook restores earlier results (attach the previous version's output),
+keeps old results in `archive/`, checks the semi-supervised method on fold 0, runs the grid and stops itself
+before Kaggle's 12-hour limit. Run it again to continue; finished runs are skipped and an interrupted run
+continues from its last finished epoch.
 
-Kaggle stops a session after 12 hours. The runner stops itself after 11 hours and saves the run it is in
-after every epoch. To continue, save the notebook version, add that version's output as an input to a new
-session and run all cells again. Finished runs are skipped and the stopped run continues where it left off.
+**3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
 
 ## Repository layout
 
@@ -215,8 +228,11 @@ session and run all cells again. Finished runs are skipped and the stopped run c
 kod/makam_veri.py           data pipeline (Muhammed Denli)
 src/export_features.py      turns the pipeline output into compact arrays for Kaggle (no audio)
 src/train_cnn.py            one training run (model, input, approach, fold)
-src/run_grid.py             runs all 90, with a time limit and resume
+src/run_grid.py             runs the grid, with a time limit and resume
+src/make_figures.py         README figures from results/
 notebooks/kaggle_cnn.ipynb  the Kaggle notebook
+results/                    result tables and training logs copied from Kaggle
+docs/figures/               the figures in this README
 ```
 
 ## What changed along the way

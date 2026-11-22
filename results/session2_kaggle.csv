@@ -1,0 +1,6 @@
+name,model,data,approach,fold,input_size,test_acc,test_macro_f1,minutes,note
+resnet18_mel_sup20_fold0,resnet18,mel,sup20,0,128x375,0.1762,0.1699,4.4,20% labels baseline
+custom_mel_sup20_fold0,custom,mel,sup20,0,128x375,0.2681,0.2630,7.8,20% labels baseline
+resnet18_mel_semi_fold0,resnet18,mel,semi_v2,0,128x375,0.1638,0.1573,9.0,fixed semi-supervised method
+custom_mel_semi_fold0,custom,mel,semi_v2,0,128x375,0.3049,0.2852,17.0,fixed semi-supervised method
+resnet18_mel_sup_fold0,resnet18,mel,sup,0,128x375,0.4397,0.4297,4.2,rerun of session 1 run (0.4276 then)
