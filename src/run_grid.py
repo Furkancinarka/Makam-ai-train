@@ -63,7 +63,8 @@ def main():
     ap.add_argument("--approaches", nargs="+", default=["sup", "semi"])
     ap.add_argument("--fold-list", nargs="+", type=int, default=[0, 1, 2, 3, 4])
     ap.add_argument("--epochs", type=int, default=15)
-    ap.add_argument("--img-size", type=int, default=224)
+    ap.add_argument("--sizes", nargs="+", default=["mel=0", "linear=224", "pitch=224"],
+                    help="input size per data type: 0 = stored size (no resize), 224 = resize to 224x224")
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--budget-hours", type=float, default=11.0)
     ap.add_argument("--shard", default="0/1", help="i/n: this process takes jobs i, i+n, ...")
@@ -80,6 +81,7 @@ def main():
     if a.summary_only:
         print(summarize(a.runs), "finished runs summarised"); return
 
+    sizes = {k: int(v) for k, v in (x.split("=") for x in a.sizes)}
     i, n = map(int, a.shard.split("/"))
     jobs = [(m, d, ap_, f) for f, m, d, ap_ in itertools.product(a.fold_list, a.models, a.data, a.approaches)]
     jobs = jobs[i::n]
@@ -93,7 +95,9 @@ def main():
         print(f"[{k}/{len(jobs)}] {m} {d} {ap_} fold{f}", flush=True)
         rc = subprocess.call([sys.executable, str(HERE / "train_cnn.py"), "--model", m, "--data", d,
                               "--approach", ap_, "--fold", str(f), "--epochs", str(a.epochs),
-                              "--img-size", str(a.img_size), "--batch", str(a.batch), "--out", a.runs,
+                              "--img-size", str(sizes.get(d, 224)), "--batch", str(a.batch), "--out", a.runs,
+                              # stored-size linear images are large: split batches in 2 so EfficientNet fits a T4
+                              "--accum", "2" if (d == "linear" and sizes.get(d, 224) == 0) else "1",
                               "--data-dir", a.data_dir, "--folds", a.folds, "--deadline", str(deadline)]
                              + (["--no-pretrained"] if a.no_pretrained else []))
         summarize(a.runs)

@@ -59,7 +59,10 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | **Linear spectrogram** | loudness over time with evenly spaced frequencies, 0–4 kHz | 512 × 375 |
 | **Pitch** | which notes are played, measured from the recording's tonic, for each 1-second window | 160 × 30 |
 
-Each column is 80 ms. All three are stored as 8-bit images (0–255). The models resize them to 224 × 224.
+Each column is 80 ms. All three are stored as 8-bit images (0–255). Mel is trained at its stored size
+(128 × 375). Pitch is enlarged to 224 × 224 (it is too small for the networks otherwise). Linear is resized to
+224 × 224 unless a one-fold test (224 × 224 vs. the stored 512 × 375, in the notebook) shows the full size is
+clearly better.
 
 The pitch input is the most important one for makam. The melody is tracked with **CREPE** (a neural pitch
 tracker). The **tonic** (the karar note) is found from the end of each recording, and every note is measured

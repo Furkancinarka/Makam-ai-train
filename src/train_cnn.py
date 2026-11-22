@@ -71,7 +71,7 @@ class Net(nn.Module):
         self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
 
     def forward(self, x):
-        if self.img_size != x.shape[-1]:
+        if self.img_size and (x.shape[-2], x.shape[-1]) != (self.img_size, self.img_size):  # 0 = keep stored size
             x = F.interpolate(x, size=(self.img_size, self.img_size), mode="bilinear", align_corners=False)
         x = (x.expand(-1, 3, -1, -1) - self.mean) / self.std if self.imagenet else (x - 0.5) / 0.25
         return self.net(x)
@@ -162,7 +162,8 @@ def main():
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=None, help="default 3e-4 pretrained, 1e-3 custom")
-    ap.add_argument("--img-size", type=int, default=224)
+    ap.add_argument("--img-size", type=int, default=224, help="0 = train at the stored size, no resize")
+    ap.add_argument("--accum", type=int, default=1, help="split each batch into N pieces to save GPU memory")
     ap.add_argument("--no-pretrained", action="store_true")
     ap.add_argument("--label-frac", type=float, default=0.2, help="semi: fraction of recordings labeled")
     ap.add_argument("--threshold", type=float, default=0.9, help="semi: pseudo-label confidence")
@@ -183,7 +184,7 @@ def main():
         return
     torch.manual_seed(a.seed + a.fold)
     np.random.seed(a.seed + a.fold)
-    dev = torch.device("cuda")
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")  # cpu only for quick tests
     torch.backends.cudnn.benchmark = True
 
     X, y, tr, te, rec = load_data(a.data, a.fold, a.data_dir, a.folds)
@@ -217,27 +218,31 @@ def main():
         unl_perm = np.random.permutation(len(tr))
         loss_sum = mask_sum = pl_correct = 0.0
         for s in range(steps_per_epoch):
-            li = labeled[lab_perm[(s * a.batch + np.arange(a.batch)) % len(labeled)]]
-            xl, yl = batch(X, li, dev), y[li].to(dev)
-            with torch.autocast("cuda", dtype=torch.float16):
-                if not semi:
-                    loss = F.cross_entropy(model(strong(xl)), yl)
-                else:
-                    ui = tr[unl_perm[s * a.batch:(s + 1) * a.batch]]
-                    xu = batch(X, ui, dev)
-                    logits = model(torch.cat([strong(xl), weak(xu), strong(xu)]))
-                    ll, lw, ls = logits.split([len(xl), len(xu), len(xu)])
-                    conf, pl = F.softmax(lw.detach().float(), 1).max(1)
-                    m = (conf >= a.threshold).float()
-                    loss = F.cross_entropy(ll, yl) + (F.cross_entropy(ls, pl, reduction="none") * m).mean()
-                    mask_sum += float(m.mean())
-                    pl_correct += float(((pl.cpu() == y[ui]) & (m.cpu() > 0)).sum()) / max(float(m.sum()), 1.0)
+            li_all = labeled[lab_perm[(s * a.batch + np.arange(a.batch)) % len(labeled)]]
+            ui_all = tr[unl_perm[s * a.batch:(s + 1) * a.batch]] if semi else None
             opt.zero_grad(set_to_none=True)
-            scaler.scale(loss).backward()
+            # --accum k splits the batch into k pieces: same effective batch, less GPU memory
+            for c in range(a.accum):
+                li = li_all[c::a.accum]
+                xl, yl = batch(X, li, dev), y[li].to(dev)
+                with torch.autocast("cuda", dtype=torch.float16):
+                    if not semi:
+                        loss = F.cross_entropy(model(strong(xl)), yl)
+                    else:
+                        ui = ui_all[c::a.accum]
+                        xu = batch(X, ui, dev)
+                        logits = model(torch.cat([strong(xl), weak(xu), strong(xu)]))
+                        ll, lw, ls = logits.split([len(xl), len(xu), len(xu)])
+                        conf, pl = F.softmax(lw.detach().float(), 1).max(1)
+                        m = (conf >= a.threshold).float()
+                        loss = F.cross_entropy(ll, yl) + (F.cross_entropy(ls, pl, reduction="none") * m).mean()
+                        mask_sum += float(m.mean()) / a.accum
+                        pl_correct += float(((pl.cpu() == y[ui]) & (m.cpu() > 0)).sum()) / max(float(m.sum()), 1.0) / a.accum
+                scaler.scale(loss / a.accum).backward()
+                loss_sum += loss.item() / a.accum
             scaler.step(opt)
             scaler.update()
             sched.step()
-            loss_sum += loss.item()
             step += 1
             if a.bench and step == 5:
                 torch.cuda.synchronize(); tb = time.time()
