@@ -157,7 +157,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom"])
     ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch"])
-    ap.add_argument("--approach", required=True, choices=["sup", "semi"])
+    ap.add_argument("--approach", required=True, choices=["sup", "sup20", "semi"],
+                    help="sup = all labels; sup20 = only the --label-frac labelled part (baseline for semi); "
+                         "semi = labelled part + pseudo-labels on the rest")
     ap.add_argument("--fold", type=int, required=True)
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=32)
@@ -166,8 +168,10 @@ def main():
     ap.add_argument("--accum", type=int, default=1, help="split each batch into N pieces to save GPU memory")
     ap.add_argument("--no-pretrained", action="store_true")
     ap.add_argument("--label-frac", type=float, default=0.2, help="semi: fraction of recordings labeled")
-    ap.add_argument("--threshold", type=float, default=0.9, help="semi: pseudo-label confidence")
-    ap.add_argument("--warmup", type=int, default=2, help="semi: epochs of labeled-only training")
+    ap.add_argument("--threshold", type=float, default=0.95, help="semi: pseudo-label confidence")
+    ap.add_argument("--warmup", type=int, default=3, help="semi: epochs of labeled-only training")
+    ap.add_argument("--ramp", type=int, default=3, help="semi: epochs over which pseudo-label weight grows 0 -> 1")
+    ap.add_argument("--ema", type=float, default=0.999, help="semi: teacher = moving average of the student")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="runs")
     ap.add_argument("--bench", type=int, default=0, help="time N steps and exit")
@@ -196,6 +200,21 @@ def main():
     scaler = torch.amp.GradScaler()
 
     labeled = tr if a.approach == "sup" else pick_labeled(tr, y.numpy(), rec, a.label_frac, a.seed + a.fold)
+    # semi (v2): pseudo-labels come from a slowly moving average of the network (EMA "teacher"), which is
+    # steadier than the network itself; distribution alignment keeps a few classes from taking over.
+    teacher, prior, run_mean = None, None, None
+    if a.approach == "semi":
+        import copy
+        teacher = copy.deepcopy(model).eval()
+        for p in teacher.parameters():
+            p.requires_grad_(False)
+        prior = torch.bincount(y[labeled], minlength=n_cls).float().to(dev)
+        prior /= prior.sum()
+        run_mean = prior.clone()
+        if not a.bench:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "semi_v2.txt").write_text("semi-supervised v2: EMA teacher, threshold 0.95, warm-up + ramp, "
+                                             "distribution alignment")
     steps_per_epoch = len(tr) // a.batch
     total = steps_per_epoch * a.epochs
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=total, pct_start=0.1)
@@ -209,15 +228,22 @@ def main():
         model.load_state_dict(s["model"]); opt.load_state_dict(s["opt"])
         sched.load_state_dict(s["sched"]); scaler.load_state_dict(s["scaler"])
         hist, start_ep, spent = s["hist"], s["epoch"], s["minutes"]
+        if teacher is not None:
+            teacher.load_state_dict(s["teacher"]); run_mean = s["run_mean"].to(dev)
         print(f"resuming {name} from epoch {start_ep}", flush=True)
     t0 = time.time() - spent * 60
     for ep in range(start_ep, a.epochs):
         model.train()
         semi = a.approach == "semi" and ep >= a.warmup
+        if teacher is not None and ep == a.warmup:  # teacher starts from the warmed-up network, not from scratch
+            teacher.load_state_dict(model.state_dict())
         lab_perm = np.random.permutation(len(labeled))
         unl_perm = np.random.permutation(len(tr))
         loss_sum = mask_sum = pl_correct = 0.0
+        lam = 0.0
         for s in range(steps_per_epoch):
+            if semi:  # weight of the pseudo-label loss grows linearly over --ramp epochs after the warm-up
+                lam = min(1.0, (ep - a.warmup + (s + 1) / steps_per_epoch) / max(a.ramp, 1))
             li_all = labeled[lab_perm[(s * a.batch + np.arange(a.batch)) % len(labeled)]]
             ui_all = tr[unl_perm[s * a.batch:(s + 1) * a.batch]] if semi else None
             opt.zero_grad(set_to_none=True)
@@ -231,11 +257,16 @@ def main():
                     else:
                         ui = ui_all[c::a.accum]
                         xu = batch(X, ui, dev)
-                        logits = model(torch.cat([strong(xl), weak(xu), strong(xu)]))
-                        ll, lw, ls = logits.split([len(xl), len(xu), len(xu)])
-                        conf, pl = F.softmax(lw.detach().float(), 1).max(1)
+                        with torch.no_grad():  # teacher labels the lightly changed copy
+                            q = F.softmax(teacher(weak(xu)).float(), 1)
+                            run_mean.mul_(0.999).add_(q.mean(0), alpha=0.001)
+                            q = q * (prior / run_mean)          # distribution alignment
+                            q = q / q.sum(1, keepdim=True)
+                        conf, pl = q.max(1)
+                        logits = model(torch.cat([strong(xl), strong(xu)]))
+                        ll, ls = logits.split([len(xl), len(xu)])
                         m = (conf >= a.threshold).float()
-                        loss = F.cross_entropy(ll, yl) + (F.cross_entropy(ls, pl, reduction="none") * m).mean()
+                        loss = F.cross_entropy(ll, yl) + lam * (F.cross_entropy(ls, pl, reduction="none") * m).mean()
                         mask_sum += float(m.mean()) / a.accum
                         pl_correct += float(((pl.cpu() == y[ui]) & (m.cpu() > 0)).sum()) / max(float(m.sum()), 1.0) / a.accum
                 scaler.scale(loss / a.accum).backward()
@@ -243,6 +274,12 @@ def main():
             scaler.step(opt)
             scaler.update()
             sched.step()
+            if teacher is not None:  # teacher follows the student slowly
+                with torch.no_grad():
+                    for pt_, ps in zip(teacher.parameters(), model.parameters()):
+                        pt_.mul_(a.ema).add_(ps.detach(), alpha=1 - a.ema)
+                    for bt, bs in zip(teacher.buffers(), model.buffers()):
+                        bt.copy_(bs)
             step += 1
             if a.bench and step == 5:
                 torch.cuda.synchronize(); tb = time.time()
@@ -257,14 +294,17 @@ def main():
         if semi:
             h["pseudo_mask_rate"] = mask_sum / steps_per_epoch
             h["pseudo_precision"] = pl_correct / steps_per_epoch
+            h["pseudo_weight"] = lam
+        final_model = teacher if teacher is not None else model  # semi: the teacher is the result
         if (ep + 1) % 5 == 0 or ep + 1 == a.epochs:
-            _, h["test_acc"], h["test_f1"] = evaluate(model, X, y, te, dev)
+            _, h["test_acc"], h["test_f1"] = evaluate(final_model, X, y, te, dev)
         hist.append(h)
         print(json.dumps(h), flush=True)
         if not a.bench:  # write progress after every epoch so nothing is lost on a cut-off
             out.mkdir(parents=True, exist_ok=True)
             torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                         "scaler": scaler.state_dict(), "hist": hist, "epoch": ep + 1,
+                        "teacher": teacher.state_dict() if teacher is not None else None, "run_mean": run_mean,
                         "minutes": (time.time() - t0) / 60}, out / "ckpt.tmp")
             (out / "ckpt.tmp").replace(ckpt)
             (out / "history.json").write_text(json.dumps(hist))
@@ -272,13 +312,14 @@ def main():
                 print(f"DEADLINE reached after epoch {ep + 1}; run is checkpointed", flush=True)
                 raise SystemExit(3)
 
-    pred, acc, f1 = evaluate(model, X, y, te, dev)  # last epoch, no test-based selection
+    final_model = teacher if teacher is not None else model
+    pred, acc, f1 = evaluate(final_model, X, y, te, dev)  # last epoch, no test-based selection
     cm = np.zeros((n_cls, n_cls), dtype=int)
     np.add.at(cm, (y[te].numpy(), pred), 1)
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "test_idx.npy", te)
     np.save(out / "test_pred.npy", pred)
-    torch.save(model.state_dict(), out / "model.pt")
+    torch.save(final_model.state_dict(), out / "model.pt")
     from sklearn.metrics import precision_score, recall_score
     t_true = y[te].numpy()
     json.dump({"name": name, "args": vars(a), "test_acc": acc, "test_macro_f1": f1,

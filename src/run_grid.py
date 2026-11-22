@@ -60,7 +60,7 @@ def main():
     ap.add_argument("--folds", default="splits/folds.csv")
     ap.add_argument("--models", nargs="+", default=["resnet18", "efficientnet_b0", "custom"])
     ap.add_argument("--data", nargs="+", default=["mel", "linear", "pitch"])
-    ap.add_argument("--approaches", nargs="+", default=["sup", "semi"])
+    ap.add_argument("--approaches", nargs="+", default=["sup", "sup20", "semi"])
     ap.add_argument("--fold-list", nargs="+", type=int, default=[0, 1, 2, 3, 4])
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--sizes", nargs="+", default=["mel=0", "linear=224", "pitch=224"],

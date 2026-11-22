@@ -107,11 +107,13 @@ on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, pe
 
 **4. Mel results (supervised, stored size 128 × 375), macro F1 on the test fold:**
 
-| Model | Fold 0 | Fold 1 | Fold 2 | Mean | Time per run |
-|---|---|---|---|---|---|
-| Custom CNN (from scratch) | 0.55 | 0.55 | 0.54 | **0.55** | 8 min |
-| ResNet-18 (pretrained) | 0.43 | 0.43 | 0.40 | 0.42 | 4 min |
-| EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 0.37 | 0.39 | 9 min |
+| Model | Fold 0 | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Mean | Time per run |
+|---|---|---|---|---|---|---|---|
+| Custom CNN (from scratch) | 0.55 | 0.55 | 0.54 | 0.57 | – | **0.56** | 8 min |
+| ResNet-18 (pretrained) | 0.43 | 0.43 | 0.40 | 0.45 | 0.44 | 0.43 | 4 min |
+| EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 0.37 | 0.40 | – | 0.39 | 9 min |
+
+(– = not finished in the first Kaggle session. All numbers: `results/session1_kaggle.csv`.)
 
 What a supervised run does: the network sees the 14,700 or so training segments of four folds once per *epoch*,
 15 epochs in total, adjusting its weights after every 32 segments to reduce its error (the *loss*). Every 5 epochs it
@@ -120,7 +122,7 @@ fold is never used to pick the best epoch.
 
 - **The small CNN trained from scratch beats both pretrained models on every fold, by about 13 points.** It is not
   a lucky fold.
-- The folds differ by only about 3 points, so the five-fold averages will be reliable.
+- The folds differ by at most 5 points (ResNet-18: 0.40–0.45).
 - Mel is weaker than linear (ResNet-18 on fold 0: 0.43 vs. 0.57), as in Denli's baselines.
 
 **5. The pretrained models overfit.** In the log, ResNet-18's training loss falls from 2.8 to 0.03 over 15 epochs:
@@ -134,9 +136,9 @@ trained.
 
 | Model | Fold 0 | Fold 1 | Supervised, all labels (mean) |
 |---|---|---|---|
-| Custom CNN | 0.28 | running | 0.55 |
-| ResNet-18 | 0.15 | 0.15 | 0.42 |
-| EfficientNet-B0 | 0.14 | running | 0.39 |
+| Custom CNN | 0.28 | not finished | 0.56 |
+| ResNet-18 | 0.15 | 0.15 | 0.43 |
+| EfficientNet-B0 | 0.14 | 0.16 | 0.39 |
 
 What a semi-supervised run does, step by step:
 
@@ -165,7 +167,7 @@ slowly and is less over-confident, but it is still far below its supervised 0.55
 
 These results are not usable and will be rerun after the fix.
 
-These are runs on one to three folds. The final comparison uses the average over all five folds.
+These are runs on one to five folds. The final comparison uses the average over all five folds.
 
 ## Planned changes (based on the findings)
 
