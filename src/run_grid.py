@@ -1,0 +1,108 @@
+"""Run the whole CNN grid with a time budget; safe to stop and trigger again.
+
+Grid = 3 models x 3 data types x 2 approaches x 5 folds = 90 runs (fold is the outer loop,
+so complete folds appear first). Finished runs are skipped; a run cut off by the budget is
+checkpointed after its last finished epoch and continues from there next time.
+
+Examples
+    python src/run_grid.py --budget-hours 11                       # one GPU
+    CUDA_VISIBLE_DEVICES=0 python src/run_grid.py --shard 0/2 &    # two GPUs, two processes
+    CUDA_VISIBLE_DEVICES=1 python src/run_grid.py --shard 1/2 &
+    python src/run_grid.py --sync-only --resume-from /kaggle/input/<previous-notebook-output>
+    python src/run_grid.py --summary-only                          # rebuild runs/summary.csv
+Exit codes: 0 = grid finished (for this shard), 3 = stopped by the time budget (run it again).
+"""
+import argparse
+import csv
+import itertools
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def summarize(runs):
+    rows = []
+    for p in sorted(Path(runs).glob("*/result.json")):
+        r = json.load(open(p))
+        a = r["args"]
+        rows.append([r["name"], a["model"], a["data"], a["approach"], a["fold"],
+                     round(r["test_acc"], 4), round(r["test_macro_f1"], 4),
+                     round(r.get("test_macro_precision", float("nan")), 4),
+                     round(r.get("test_macro_recall", float("nan")), 4), round(r["minutes"], 1)])
+    with open(Path(runs) / "summary.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "model", "data", "approach", "fold", "test_acc", "test_macro_f1",
+                    "test_macro_precision", "test_macro_recall", "minutes"])
+        w.writerows(rows)
+    return len(rows)
+
+
+def sync(runs, src):
+    """Copy runs (finished and half-finished) from a previous session's output."""
+    runs = Path(runs); runs.mkdir(parents=True, exist_ok=True)
+    n = 0
+    found = {p.parent for name in ("result.json", "ckpt.pt") for p in Path(src).rglob(name)}
+    for d in sorted(found):
+        if not (runs / d.name).exists():
+            shutil.copytree(d, runs / d.name); n += 1
+    print(f"synced {n} run folders from {src}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--runs", default="runs")
+    ap.add_argument("--data-dir", default="features/cache")
+    ap.add_argument("--folds", default="splits/folds.csv")
+    ap.add_argument("--models", nargs="+", default=["resnet18", "efficientnet_b0", "custom"])
+    ap.add_argument("--data", nargs="+", default=["mel", "linear", "pitch"])
+    ap.add_argument("--approaches", nargs="+", default=["sup", "semi"])
+    ap.add_argument("--fold-list", nargs="+", type=int, default=[0, 1, 2, 3, 4])
+    ap.add_argument("--epochs", type=int, default=15)
+    ap.add_argument("--img-size", type=int, default=224)
+    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--budget-hours", type=float, default=11.0)
+    ap.add_argument("--shard", default="0/1", help="i/n: this process takes jobs i, i+n, ...")
+    ap.add_argument("--no-pretrained", action="store_true", help="testing only")
+    ap.add_argument("--resume-from", default=None)
+    ap.add_argument("--sync-only", action="store_true")
+    ap.add_argument("--summary-only", action="store_true")
+    a = ap.parse_args()
+
+    if a.resume_from:
+        sync(a.runs, a.resume_from)
+    if a.sync_only:
+        return
+    if a.summary_only:
+        print(summarize(a.runs), "finished runs summarised"); return
+
+    i, n = map(int, a.shard.split("/"))
+    jobs = [(m, d, ap_, f) for f, m, d, ap_ in itertools.product(a.fold_list, a.models, a.data, a.approaches)]
+    jobs = jobs[i::n]
+    deadline = time.time() + a.budget_hours * 3600
+    for k, (m, d, ap_, f) in enumerate(jobs, 1):
+        if (Path(a.runs) / f"{m}_{d}_{ap_}_fold{f}" / "result.json").exists():
+            continue
+        if time.time() > deadline:
+            print("time budget used up; run again to continue", flush=True)
+            summarize(a.runs); sys.exit(3)
+        print(f"[{k}/{len(jobs)}] {m} {d} {ap_} fold{f}", flush=True)
+        rc = subprocess.call([sys.executable, str(HERE / "train_cnn.py"), "--model", m, "--data", d,
+                              "--approach", ap_, "--fold", str(f), "--epochs", str(a.epochs),
+                              "--img-size", str(a.img_size), "--batch", str(a.batch), "--out", a.runs,
+                              "--data-dir", a.data_dir, "--folds", a.folds, "--deadline", str(deadline)]
+                             + (["--no-pretrained"] if a.no_pretrained else []))
+        summarize(a.runs)
+        if rc == 3:
+            print("time budget used up; run again to continue", flush=True); sys.exit(3)
+        if rc != 0:
+            print(f"FAILED (exit {rc}): {m} {d} {ap_} fold{f}", flush=True)
+    print("grid finished for this shard")
+
+
+if __name__ == "__main__":
+    main()

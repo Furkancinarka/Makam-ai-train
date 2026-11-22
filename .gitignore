@@ -1,6 +1,9 @@
+# audio and generated data never go into git
 data/*
 !data/.gitkeep
-features/*
-!features/.gitkeep
+Veri Seti/
+features/
+kaggle_dataset*/
+runs*/
 __pycache__/
 *.pyc

@@ -1,0 +1,289 @@
+"""CNN experiments: supervised and semi-supervised makam classification, one fold per run.
+
+Methods (3): resnet50 (pretrained), efficientnet_b0 (pretrained), custom (trained from scratch).
+Data types (3): mel, linear, pitch  (224x224 images from features/cache/<type>.npy).
+Approaches (2): sup   = all training labels.
+                semi  = only --label-frac of the training RECORDINGS keep labels, the rest is
+                        unlabeled; FixMatch-style pseudo-labelling (confident weak-view
+                        predictions supervise the strongly augmented view).
+Folds (5): splits/folds.csv (recording-level, shared with the ViT experiments).
+
+Example:
+    python src/train_cnn.py --model resnet50 --data mel --approach semi --fold 0
+"""
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torchvision
+from sklearn.metrics import f1_score
+
+CACHE = Path("features/cache")
+
+
+# ---------------------------------------------------------------- models
+class CustomCNN(nn.Module):
+    """Small VGG-style CNN trained from scratch (~1.6M parameters), 1-channel input."""
+
+    def __init__(self, n_cls, widths=(32, 64, 128, 256, 256)):
+        super().__init__()
+        layers, c = [], 1
+        for w in widths:
+            layers += [nn.Conv2d(c, w, 3, padding=1, bias=False), nn.BatchNorm2d(w), nn.ReLU(True),
+                       nn.Conv2d(w, w, 3, padding=1, bias=False), nn.BatchNorm2d(w), nn.ReLU(True),
+                       nn.MaxPool2d(2)]
+            c = w
+        self.features = nn.Sequential(*layers)
+        self.head = nn.Sequential(nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Dropout(0.3), nn.Linear(c, n_cls))
+
+    def forward(self, x):
+        return self.head(self.features(x))
+
+
+class Net(nn.Module):
+    """Takes a (B,1,H,W) image in [0,1]; handles normalisation and channel replication."""
+
+    def __init__(self, name, n_cls, pretrained, img_size):
+        super().__init__()
+        self.name, self.img_size = name, img_size
+        self.imagenet = name != "custom"
+        if name == "resnet50":
+            m = torchvision.models.resnet50(weights="IMAGENET1K_V2" if pretrained else None)
+            m.fc = nn.Linear(m.fc.in_features, n_cls)
+        elif name == "resnet18":
+            m = torchvision.models.resnet18(weights="IMAGENET1K_V1" if pretrained else None)
+            m.fc = nn.Linear(m.fc.in_features, n_cls)
+        elif name == "efficientnet_b0":
+            m = torchvision.models.efficientnet_b0(weights="IMAGENET1K_V1" if pretrained else None)
+            m.classifier[1] = nn.Linear(m.classifier[1].in_features, n_cls)
+        elif name == "custom":
+            m = CustomCNN(n_cls)
+        else:
+            raise ValueError(name)
+        self.net = m
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x):
+        if self.img_size != x.shape[-1]:
+            x = F.interpolate(x, size=(self.img_size, self.img_size), mode="bilinear", align_corners=False)
+        x = (x.expand(-1, 3, -1, -1) - self.mean) / self.std if self.imagenet else (x - 0.5) / 0.25
+        return self.net(x)
+
+
+# ---------------------------------------------------------------- augmentation (on GPU)
+def roll_time(x):
+    """Random circular time shift per sample (weak augmentation)."""
+    B, _, H, W = x.shape
+    shift = torch.randint(0, W, (B,), device=x.device)
+    idx = (torch.arange(W, device=x.device)[None] + shift[:, None]) % W
+    return x.gather(3, idx[:, None, None, :].expand(-1, 1, H, -1))
+
+
+def spec_mask(x, n_f=2, max_f=None, n_t=2, max_t=None):
+    """SpecAugment-style frequency / time masks (strong augmentation); sizes scale with the image."""
+    B, _, H, W = x.shape
+    max_f = max_f or max(1, int(0.11 * H))
+    max_t = max_t or max(1, int(0.14 * W))
+    fill = x.mean((1, 2, 3), keepdim=True)
+    for n, mx, L, dim in ((n_f, max_f, H, 2), (n_t, max_t, W, 3)):
+        for _ in range(n):
+            w = torch.randint(0, mx + 1, (B,), device=x.device)
+            s = (torch.rand(B, device=x.device) * (L - w)).long()
+            ar = torch.arange(L, device=x.device)[None]
+            m = (ar >= s[:, None]) & (ar < (s + w)[:, None])
+            m = m[:, None, :, None] if dim == 2 else m[:, None, None, :]
+            x = torch.where(m, fill, x)
+    return x
+
+
+weak = roll_time
+
+
+def strong(x):
+    return spec_mask(roll_time(x))
+
+
+# ---------------------------------------------------------------- data
+def load_data(data, fold, data_dir=CACHE, folds_csv="splits/folds.csv"):
+    """X is float16 [0,1] (features/cache) or uint8 [0,255] (the Kaggle package)."""
+    data_dir = Path(data_dir)
+    X = torch.from_numpy(np.load(data_dir / f"{data}.npy"))
+    y = np.load(data_dir / "labels.npy")
+    import csv
+    rows = list(csv.DictReader(open(folds_csv, encoding="utf-8")))
+    fold_of = np.array([int(r["fold"]) for r in rows])
+    rec = np.array([f"{r['makam']}/{r['recording']}" for r in rows])
+    tr, te = np.where(fold_of != fold)[0], np.where(fold_of == fold)[0]
+    return X, torch.from_numpy(y), tr, te, rec
+
+
+def pick_labeled(tr, y, rec, frac, seed):
+    """Keep labels for `frac` of the training recordings of every makam (at least 1)."""
+    rng = np.random.RandomState(seed)
+    keep = set()
+    for c in np.unique(y[tr]):
+        recs = np.unique(rec[tr][y[tr] == c])
+        n = max(1, int(round(frac * len(recs))))
+        keep |= set(rng.choice(recs, n, replace=False))
+    return np.array([i for i in tr if rec[i] in keep])
+
+
+def batch(X, idx, dev):
+    x = X[idx].to(dev, non_blocking=True).float().unsqueeze(1)
+    return x / 255.0 if X.dtype == torch.uint8 else x
+
+
+@torch.no_grad()
+def evaluate(model, X, y, idx, dev, bs=128):
+    model.eval()
+    preds = []
+    for i in range(0, len(idx), bs):
+        with torch.autocast("cuda", dtype=torch.float16):
+            preds.append(model(batch(X, idx[i:i + bs], dev)).argmax(1).cpu())
+    p = torch.cat(preds).numpy()
+    t = y[idx].numpy()
+    return p, float((p == t).mean()), float(f1_score(t, p, average="macro"))
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom"])
+    ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch"])
+    ap.add_argument("--approach", required=True, choices=["sup", "semi"])
+    ap.add_argument("--fold", type=int, required=True)
+    ap.add_argument("--epochs", type=int, default=15)
+    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--lr", type=float, default=None, help="default 3e-4 pretrained, 1e-3 custom")
+    ap.add_argument("--img-size", type=int, default=224)
+    ap.add_argument("--no-pretrained", action="store_true")
+    ap.add_argument("--label-frac", type=float, default=0.2, help="semi: fraction of recordings labeled")
+    ap.add_argument("--threshold", type=float, default=0.9, help="semi: pseudo-label confidence")
+    ap.add_argument("--warmup", type=int, default=2, help="semi: epochs of labeled-only training")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default="runs")
+    ap.add_argument("--bench", type=int, default=0, help="time N steps and exit")
+    ap.add_argument("--data-dir", default=str(CACHE), help="folder with <type>.npy and labels.npy")
+    ap.add_argument("--folds", default="splits/folds.csv")
+    ap.add_argument("--deadline", type=float, default=0,
+                    help="unix time; after the epoch that passes it, checkpoint and exit with code 3")
+    a = ap.parse_args()
+
+    name = f"{a.model}_{a.data}_{a.approach}_fold{a.fold}"
+    out = Path(a.out) / name
+    if (out / "result.json").exists() and not a.bench:
+        print("already done:", name)
+        return
+    torch.manual_seed(a.seed + a.fold)
+    np.random.seed(a.seed + a.fold)
+    dev = torch.device("cuda")
+    torch.backends.cudnn.benchmark = True
+
+    X, y, tr, te, rec = load_data(a.data, a.fold, a.data_dir, a.folds)
+    n_cls = int(y.max()) + 1
+    pretrained = a.model != "custom" and not a.no_pretrained
+    model = Net(a.model, n_cls, pretrained, a.img_size).to(dev).to(memory_format=torch.channels_last)
+    lr = a.lr or (3e-4 if a.model != "custom" else 1e-3)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    scaler = torch.amp.GradScaler()
+
+    labeled = tr if a.approach == "sup" else pick_labeled(tr, y.numpy(), rec, a.label_frac, a.seed + a.fold)
+    steps_per_epoch = len(tr) // a.batch
+    total = steps_per_epoch * a.epochs
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=total, pct_start=0.1)
+    print(f"{name}: train={len(tr)} labeled={len(labeled)} test={len(te)} "
+          f"params={sum(p.numel() for p in model.parameters()) / 1e6:.1f}M pretrained={pretrained}", flush=True)
+
+    hist, step, start_ep, spent = [], 0, 0, 0.0
+    ckpt = out / "ckpt.pt"
+    if ckpt.exists() and not a.bench:  # resume an interrupted run from its last finished epoch
+        s = torch.load(ckpt, map_location=dev, weights_only=False)
+        model.load_state_dict(s["model"]); opt.load_state_dict(s["opt"])
+        sched.load_state_dict(s["sched"]); scaler.load_state_dict(s["scaler"])
+        hist, start_ep, spent = s["hist"], s["epoch"], s["minutes"]
+        print(f"resuming {name} from epoch {start_ep}", flush=True)
+    t0 = time.time() - spent * 60
+    for ep in range(start_ep, a.epochs):
+        model.train()
+        semi = a.approach == "semi" and ep >= a.warmup
+        lab_perm = np.random.permutation(len(labeled))
+        unl_perm = np.random.permutation(len(tr))
+        loss_sum = mask_sum = pl_correct = 0.0
+        for s in range(steps_per_epoch):
+            li = labeled[lab_perm[(s * a.batch + np.arange(a.batch)) % len(labeled)]]
+            xl, yl = batch(X, li, dev), y[li].to(dev)
+            with torch.autocast("cuda", dtype=torch.float16):
+                if not semi:
+                    loss = F.cross_entropy(model(strong(xl)), yl)
+                else:
+                    ui = tr[unl_perm[s * a.batch:(s + 1) * a.batch]]
+                    xu = batch(X, ui, dev)
+                    logits = model(torch.cat([strong(xl), weak(xu), strong(xu)]))
+                    ll, lw, ls = logits.split([len(xl), len(xu), len(xu)])
+                    conf, pl = F.softmax(lw.detach().float(), 1).max(1)
+                    m = (conf >= a.threshold).float()
+                    loss = F.cross_entropy(ll, yl) + (F.cross_entropy(ls, pl, reduction="none") * m).mean()
+                    mask_sum += float(m.mean())
+                    pl_correct += float(((pl.cpu() == y[ui]) & (m.cpu() > 0)).sum()) / max(float(m.sum()), 1.0)
+            opt.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
+            sched.step()
+            loss_sum += loss.item()
+            step += 1
+            if a.bench and step == 5:
+                torch.cuda.synchronize(); tb = time.time()
+            if a.bench and step == 5 + a.bench:
+                torch.cuda.synchronize()
+                dt = (time.time() - tb) / a.bench
+                print(f"BENCH {name} semi={semi}: {dt * 1000:.0f} ms/step, "
+                      f"est epoch {dt * steps_per_epoch / 60:.1f} min, "
+                      f"peak mem {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
+                return
+        h = {"epoch": ep + 1, "loss": loss_sum / steps_per_epoch, "elapsed_min": (time.time() - t0) / 60}
+        if semi:
+            h["pseudo_mask_rate"] = mask_sum / steps_per_epoch
+            h["pseudo_precision"] = pl_correct / steps_per_epoch
+        if (ep + 1) % 5 == 0 or ep + 1 == a.epochs:
+            _, h["test_acc"], h["test_f1"] = evaluate(model, X, y, te, dev)
+        hist.append(h)
+        print(json.dumps(h), flush=True)
+        if not a.bench:  # write progress after every epoch so nothing is lost on a cut-off
+            out.mkdir(parents=True, exist_ok=True)
+            torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+                        "scaler": scaler.state_dict(), "hist": hist, "epoch": ep + 1,
+                        "minutes": (time.time() - t0) / 60}, out / "ckpt.tmp")
+            (out / "ckpt.tmp").replace(ckpt)
+            (out / "history.json").write_text(json.dumps(hist))
+            if a.deadline and time.time() > a.deadline and ep + 1 < a.epochs:
+                print(f"DEADLINE reached after epoch {ep + 1}; run is checkpointed", flush=True)
+                raise SystemExit(3)
+
+    pred, acc, f1 = evaluate(model, X, y, te, dev)  # last epoch, no test-based selection
+    cm = np.zeros((n_cls, n_cls), dtype=int)
+    np.add.at(cm, (y[te].numpy(), pred), 1)
+    out.mkdir(parents=True, exist_ok=True)
+    np.save(out / "test_idx.npy", te)
+    np.save(out / "test_pred.npy", pred)
+    torch.save(model.state_dict(), out / "model.pt")
+    from sklearn.metrics import precision_score, recall_score
+    t_true = y[te].numpy()
+    json.dump({"name": name, "args": vars(a), "test_acc": acc, "test_macro_f1": f1,
+               "test_macro_precision": float(precision_score(t_true, pred, average="macro", zero_division=0)),
+               "test_macro_recall": float(recall_score(t_true, pred, average="macro", zero_division=0)),
+               "confusion_matrix": cm.tolist(), "history": hist, "minutes": (time.time() - t0) / 60},
+              open(out / "result.json", "w"), indent=1)
+    ckpt.unlink(missing_ok=True)
+    print(f"DONE {name}: acc={acc:.4f} macroF1={f1:.4f} in {(time.time() - t0) / 60:.1f} min")
+
+
+if __name__ == "__main__":
+    main()

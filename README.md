@@ -1,184 +1,135 @@
 # Makam-ai-train
 
-Turkish makam classification from audio. This repository holds the feature extraction
-for the thesis dataset (20 makams, 2705 recordings, 21677 thirty-second segments) and, later,
-the training pipeline.
+Recognising the **makam** of Turkish music recordings with deep learning.
+YTÜ Computer Engineering graduation project (BLM9000), Ahmet Furkan Çınarka and Muhammed Denli,
+advisor Dr. Ahmet Elbir.
 
-**Status:** feature extraction is finished. Model training has not started yet.
+This branch (`furkan`) holds the **CNN half** of the experiments. The ViT half is done separately.
+Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `test` branch).
 
-## What has been done
+## Status (22 November 2026)
 
-1. **Dataset.** `Makamlar` (20 makam folders of mp3 recordings, 2705 recordings in total) was
-   unpacked into `data/Makamlar/<makam>/` (git-ignored, not in this repo).
-2. **Segmentation.** Every recording is resampled to 22.05 kHz mono, peak-normalised and cut
-   into non-overlapping 30 s segments (a tail shorter than 15 s is dropped), giving 21677 segments.
-3. **Four representations per segment**, each saved as an array (`.npy`) *and* a picture (`.png`),
-   each in its **own folder** so they are never mixed:
+| Step | State |
+|---|---|
+| Audio converted to 16 kHz FLAC, cut into segments, 5 folds | done |
+| Mel and linear spectrograms exported for Kaggle | done |
+| Pitch (CREPE) for all 18,429 segments | running on a local GPU, ~5 h |
+| CNN training on Kaggle, mel + linear | ready to start |
+| CNN training on Kaggle, pitch | waits for the pitch step |
+| Comparison of results, prototype app | later |
 
-| Representation | What it is | Array |
+## The data
+
+- **2,705 recordings** in **20 makams**, downloaded from YouTube. The audio is not in this repository.
+- Each recording is converted to 16 kHz mono and silence at the edges is trimmed.
+- Each recording gives **up to 10 segments of 30 seconds**, spread evenly through the recording. The last
+  segment always ends at the end of the recording, where the final note (karar) is.
+  Capping at 10 stops long recordings from dominating a makam. Total: **18,429 segments**.
+- **5 folds, by recording.** All segments of a recording are in the same fold, so the model is never tested
+  on a recording it has already heard. Segments per fold: 3,700 / 3,644 / 3,745 / 3,659 / 3,681.
+
+| Makam | Recordings | Segments |
 |---|---|---|
-| `mel` | log-mel spectrogram, 65-2000 Hz | 224x224, float16, [0, 1] |
-| `linear` | log-power STFT spectrogram (linear frequency axis) | 224x224, float16, [0, 1] |
-| `pitch` | f0 track (YIN) drawn as a smoothed line, time x pitch in cents | 224x224, float16, [0, 1] |
-| `pitch_hist` | histogram of f0 in 5-cent bins over ~5.3 octaves above 65 Hz, sums to 1 | 1272, float32 |
+| beyati | 185 | 1,270 |
+| acemkürdi | 180 | 1,208 |
+| uşşak | 167 | 1,114 |
+| mahur | 161 | 1,065 |
+| hüseyni | 147 | 1,052 |
+| suzinak | 154 | 1,005 |
+| segah | 131 | 959 |
+| karcığar | 145 | 951 |
+| hicazkar | 148 | 930 |
+| kürdilihicazkar | 125 | 878 |
+| acemaşiran | 124 | 863 |
+| neva | 124 | 862 |
+| hüzzam | 118 | 836 |
+| nihavent | 120 | 836 |
+| saba | 114 | 834 |
+| hicaz | 122 | 832 |
+| muhayyer | 124 | 790 |
+| rast | 117 | 766 |
+| buselik | 115 | 738 |
+| ferahnak | 84 | 640 |
 
-   Row 0 is the lowest frequency/pitch and columns are time; the PNGs are flipped so low
-   frequencies are at the bottom. The pitch histogram is **not tonic-aligned**.
-4. **Representative picture per makam** (below): the segment whose pitch histogram is closest
-   (cosine similarity) to the makam's average histogram, i.e. the most typical segment.
+## The three inputs
 
-### Folder layout
+| Input | What it shows | Shape per segment |
+|---|---|---|
+| **Mel spectrogram** | loudness over time in 128 frequency bands (20 Hz–8 kHz), spaced like human hearing | 128 × 375 |
+| **Linear spectrogram** | loudness over time with evenly spaced frequencies, 0–4 kHz | 512 × 375 |
+| **Pitch** | which notes are played, measured from the recording's tonic, for each 1-second window | 160 × 30 |
+
+Each column is 80 ms. All three are stored as 8-bit images (0–255). The models resize them to 224 × 224.
+
+The pitch input is the most important one for makam. The melody is tracked with **CREPE** (a neural pitch
+tracker). The **tonic** (the karar note) is found from the end of each recording, and every note is measured
+in cents above it. Two recordings of the same makam in different keys then look the same. The histogram has
+160 bins of 7.5 cents (a third of a Holdrian comma) over one octave. The whole-segment histograms (`pcd.npy`,
+one octave, and `pd.npy`, three octaves) are exported too.
+
+## The CNN experiments
+
+**3 models × 3 inputs × 2 approaches × 5 folds = 90 runs.**
+
+- **Models:** ResNet-18 and EfficientNet-B0 (pretrained on ImageNet, fine-tuned), and a small CNN trained from
+  scratch (5 convolution blocks, ~1.6 M parameters).
+- **Supervised:** all training labels are used.
+- **Semi-supervised:** only 20% of the training recordings keep their labels; the rest are treated as
+  unlabelled. The model labels them itself and learns from the labels it is confident about (≥ 90%),
+  using a FixMatch-style setup (a lightly changed copy gives the label, a heavily changed copy learns it).
+- **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
+- **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
+  (for later analysis by recording type). `summary.csv` collects all runs.
+
+## How to run
+
+**1. Prepare the data** (needs the mp3s in `Veri Seti/Makamlar/<makam>/` and a CUDA GPU):
 
 ```
-features/
-  mel/<makam>/<recording>_<seg>.npy|png
-  linear/<makam>/<recording>_<seg>.npy|png
-  pitch/<makam>/<recording>_<seg>.npy|png
-  pitch_hist/<makam>/<recording>_<seg>.npy|png
-  manifest.csv        # segment, makam, recording, index  (one row per segment)
-docs/representatives/ # the pictures shown below (tracked in git)
+cd kod
+python makam_veri.py on-isleme     # mp3 -> 16 kHz FLAC
+python makam_veri.py segment       # segments + folds
+python makam_veri.py perde         # CREPE pitch + tonic + histograms (the slow step)
+cd ..
+python src/export_features.py --stage all --out kaggle_dataset_v2
 ```
 
-`features/` and `data/` are git-ignored (about 12 GB of features, ~87k pictures).
+`--stage spectro` exports only mel and linear (no pitch needed), `--stage pitch` adds the pitch files later.
 
-### Notes and caveats
+**2. Train on Kaggle.** Upload `kaggle_dataset_v2/` as a private dataset. Open `notebooks/kaggle_cnn.ipynb`,
+attach the dataset, choose **GPU T4 x2**, turn **Internet on** (pretrained weights) and run all cells.
+Set `DATA_TYPES` in the third cell to choose which inputs to train.
 
-- Pitch uses **YIN**, not pyin: pyin would have taken ~15 h on this machine, YIN ~20 min.
-  YIN has no voiced/unvoiced decision, so quiet frames (RMS < 5% of the 95th percentile) and
-  frames stuck at the 2 kHz search ceiling are dropped. The pitch track is therefore noisier
-  than pyin's (octave errors are visible in some segments).
-- **Split by recording, never by segment.** All segments of one recording must stay in the same
-  fold, otherwise training and test data leak into each other. `manifest.csv` has the
-  `recording` column for this.
+Kaggle stops a session after 12 hours. The runner stops itself after 11 hours and saves the run it is in
+after every epoch. To continue, save the notebook version, add that version's output as an input to a new
+session and run all cells again. Finished runs are skipped and the stopped run continues where it left off.
 
-### Reproduce
+## Repository layout
 
 ```
-pip install -r requirements.txt
-python src/feature_extractor.py --data data/Makamlar --out features --workers 12
-python src/pick_representatives.py
+kod/makam_veri.py           data pipeline (Muhammed Denli)
+src/export_features.py      turns the pipeline output into compact arrays for Kaggle (no audio)
+src/train_cnn.py            one training run (model, input, approach, fold)
+src/run_grid.py             runs all 90, with a time limit and resume
+notebooks/kaggle_cnn.ipynb  the Kaggle notebook
 ```
 
-## One representative segment per makam
+## What changed along the way
 
-Each picture shows, left to right: mel, linear, pitch and pitch histogram.
+The first version of this branch used its own features: 22 kHz audio, every 30-second segment (21,677), pitch
+from the YIN algorithm measured from a fixed 65 Hz, and all inputs squeezed to 224 × 224. It was replaced
+because Denli's pipeline handles makam better. Scored the same way (kNN, k = 15, 5 folds, macro F1):
 
-### acemaşiran
+| Pitch histogram | Per segment | Per recording |
+|---|---|---|
+| First version, YIN, not tonic-aligned | 0.29 | 0.43 |
+| Same, folded to one octave | 0.35 | 0.51 |
+| Denli's, CREPE, tonic-aligned, one octave (PCD) | 0.50 | 0.68 |
 
-124 recordings, 1055 segments
+Measuring notes from the tonic is what makes the difference. Notes:
 
-![acemaşiran](docs/representatives/acemasiran.png)
-
-### acemkürdi
-
-180 recordings, 1340 segments
-
-![acemkürdi](docs/representatives/acemkurdi.png)
-
-### beyati
-
-185 recordings, 1485 segments
-
-![beyati](docs/representatives/beyati.png)
-
-### buselik
-
-115 recordings, 817 segments
-
-![buselik](docs/representatives/buselik.png)
-
-### ferahnak
-
-84 recordings, 1104 segments
-
-![ferahnak](docs/representatives/ferahnak.png)
-
-### hicaz
-
-122 recordings, 910 segments
-
-![hicaz](docs/representatives/hicaz.png)
-
-### hicazkar
-
-148 recordings, 1091 segments
-
-![hicazkar](docs/representatives/hicazkar.png)
-
-### hüseyni
-
-147 recordings, 1285 segments
-
-![hüseyni](docs/representatives/huseyni.png)
-
-### hüzzam
-
-118 recordings, 942 segments
-
-![hüzzam](docs/representatives/huzzam.png)
-
-### karcığar
-
-145 recordings, 1103 segments
-
-![karcığar](docs/representatives/karcigar.png)
-
-### kürdilihicazkar
-
-125 recordings, 960 segments
-
-![kürdilihicazkar](docs/representatives/kurdilihicazkar.png)
-
-### mahur
-
-161 recordings, 1186 segments
-
-![mahur](docs/representatives/mahur.png)
-
-### muhayyer
-
-124 recordings, 913 segments
-
-![muhayyer](docs/representatives/muhayyer.png)
-
-### neva
-
-124 recordings, 1175 segments
-
-![neva](docs/representatives/neva.png)
-
-### nihavent
-
-120 recordings, 914 segments
-
-![nihavent](docs/representatives/nihavent.png)
-
-### rast
-
-117 recordings, 830 segments
-
-![rast](docs/representatives/rast.png)
-
-### saba
-
-114 recordings, 1078 segments
-
-![saba](docs/representatives/saba.png)
-
-### segah
-
-131 recordings, 1146 segments
-
-![segah](docs/representatives/segah.png)
-
-### suzinak
-
-154 recordings, 1113 segments
-
-![suzinak](docs/representatives/suzinak.png)
-
-### uşşak
-
-167 recordings, 1230 segments
-
-![uşşak](docs/representatives/ussak.png)
+- The first version's features, pictures and folds have been deleted.
+- `kod/makam_veri.py` has one small change: `torchcrepe.filter.median(per.float(), 3)`. Older PyTorch versions
+  fail on that line in half precision. The results are the same.
+- A pilot run on the first version's data (ResNet-18, mel, fold 0) reached 44% accuracy after 5 of 15 epochs.
+  It is not comparable with the new folds and is not used.
