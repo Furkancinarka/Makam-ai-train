@@ -105,37 +105,67 @@ the stored size, at about three times the training time.
 **3. The CNN already beats the simple baselines.** 0.57 per segment on linear, against 0.30 for logistic regression
 on the same input and 0.50 for kNN on the pitch histogram (Denli's baselines, per segment).
 
-**4. Mel results (supervised, stored size 128 × 375):**
+**4. Mel results (supervised, stored size 128 × 375), macro F1 on the test fold:**
 
-| Model | Fold 0 F1 | Fold 1 F1 | Time per run |
+| Model | Fold 0 | Fold 1 | Fold 2 | Mean | Time per run |
+|---|---|---|---|---|---|
+| Custom CNN (from scratch) | 0.55 | 0.55 | 0.54 | **0.55** | 8 min |
+| ResNet-18 (pretrained) | 0.43 | 0.43 | 0.40 | 0.42 | 4 min |
+| EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 0.37 | 0.39 | 9 min |
+
+What a supervised run does: the network sees the 14,700 or so training segments of four folds once per *epoch*,
+15 epochs in total, adjusting its weights after every 32 segments to reduce its error (the *loss*). Every 5 epochs it
+is tested on the fifth fold, which it never trains on. The number reported is the test score after epoch 15; the test
+fold is never used to pick the best epoch.
+
+- **The small CNN trained from scratch beats both pretrained models on every fold, by about 13 points.** It is not
+  a lucky fold.
+- The folds differ by only about 3 points, so the five-fold averages will be reliable.
+- Mel is weaker than linear (ResNet-18 on fold 0: 0.43 vs. 0.57), as in Denli's baselines.
+
+**5. The pretrained models overfit.** In the log, ResNet-18's training loss falls from 2.8 to 0.03 over 15 epochs:
+it gets almost every training segment right. Its test score meanwhile stops near 0.42. The network has memorised the
+training recordings instead of learning what makes a makam. EfficientNet behaves the same way (training loss
+0.14–0.15). The custom CNN ends at a training loss of about 0.5–0.6: it fits the training data less tightly and does
+better on new recordings. ImageNet pretraining (learnt on photos) does not help on these spectrograms as currently
+trained.
+
+**6. The semi-supervised method does not work yet.** Macro F1 on the test fold (mel):
+
+| Model | Fold 0 | Fold 1 | Supervised, all labels (mean) |
 |---|---|---|---|
-| ResNet-18 (pretrained) | 0.43 | 0.43 | 4 min |
-| EfficientNet-B0 (pretrained) | 0.38 | 0.41 | 9 min |
-| Custom CNN (from scratch) | 0.55 | 0.48 at epoch 10 (running) | 8 min |
+| Custom CNN | 0.28 | running | 0.55 |
+| ResNet-18 | 0.15 | 0.15 | 0.42 |
+| EfficientNet-B0 | 0.14 | running | 0.39 |
 
-- Mel is weaker than linear (ResNet-18: 0.43 vs. 0.57), as in Denli's baselines.
-- The results agree across folds, which suggests they are stable.
-- **The small CNN trained from scratch beats both pretrained models on mel** by more than 10 points.
+What a semi-supervised run does, step by step:
 
-**5. The pretrained models overfit.** ResNet-18 and EfficientNet push the training loss to about 0.03 while test
-accuracy stays near 0.4–0.57: they memorise the training recordings. The custom CNN ends at a training loss of about
-0.5 and generalises better, which is likely why it wins on mel. ImageNet pretraining does not help much on these
-spectrograms as currently trained.
+1. Only 20% of the training recordings keep their makam label (about 2,950 segments). The other 80% are treated as
+   if nobody knew their makam.
+2. **Epochs 1–2:** the network trains on the labelled 20% only. It learns them almost perfectly (ResNet-18's loss
+   drops from 2.2 to 0.4 in two epochs): it already starts memorising them.
+3. **From epoch 3:** each unlabelled segment is shown to the network twice, once almost unchanged and once heavily
+   altered (shifted in time, parts masked out). If the network is at least 90% sure about the unchanged copy, that
+   guess becomes a *pseudo-label*, and the network is trained to give the same answer for the altered copy.
 
-**6. The semi-supervised method does not work yet.** First results (mel, fold 0):
+What went wrong, from the log (ResNet-18, fold 0):
 
-| Model | Semi-supervised F1 | Supervised F1 (all labels) |
+| Epoch | Unlabelled segments used | Of those, guessed correctly |
 |---|---|---|
-| ResNet-18 | 0.15 | 0.43 |
-| EfficientNet-B0 | 0.14 | 0.38 |
-| Custom CNN | 0.20 at epoch 5 (running) | 0.55 |
+| 3 | 43% | 56% |
+| 5 | 56% | 49% |
+| 10 | 75% | 41% |
+| 15 | 85% | 38% |
 
-The training log shows why. After two epochs on the labelled 20%, the model starts labelling the unlabelled
-segments itself. Only about half of its own labels are right, and that share keeps falling (56% → 38%) while it
-uses more and more of them (43% → 85% of the unlabelled data). It ends up training on its own mistakes
-(*confirmation bias*). These results are not usable and will be rerun after the fix.
+The network becomes more confident (it uses more and more of its own guesses) while the guesses get worse. Every
+wrong guess it trains on makes the next guesses more wrong. By the end it mostly learns its own mistakes, and the
+test score falls to 0.15, far below what it reached with the same 20% alone. This is called *confirmation bias*.
+The custom CNN suffers less (its guesses stay about 55–60% correct and it ends at 0.28) because it learns more
+slowly and is less over-confident, but it is still far below its supervised 0.55.
 
-These are single runs on one or two folds. The final comparison uses the average over all five folds.
+These results are not usable and will be rerun after the fix.
+
+These are runs on one to three folds. The final comparison uses the average over all five folds.
 
 ## Planned changes (based on the findings)
 
