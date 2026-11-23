@@ -29,7 +29,7 @@ CACHE = Path("features/cache")
 
 # ---------------------------------------------------------------- models
 class CustomCNN(nn.Module):
-    """Small VGG-style CNN trained from scratch (~1.6M parameters), 1-channel input."""
+    """Small VGG-style CNN trained from scratch (~2.4M parameters), 1-channel input."""
 
     def __init__(self, n_cls, widths=(32, 64, 128, 256, 256)):
         super().__init__()

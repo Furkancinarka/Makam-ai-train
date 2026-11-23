@@ -161,7 +161,8 @@ def fig_baselines(s1):
             ("Pitch histogram PD, kNN (Denli)", 0.46, False),
             ("Pitch histogram PCD, kNN (Denli)", 0.50, False),
             ("Mel, custom CNN (mean of 4 folds)", float(d.test_macro_f1.mean()), True),
-            ("Linear, ResNet-18 (fold 0)", 0.5656, True)]
+            ("Linear, ResNet-18 (fold 0)", 0.5656, True),
+            ("Pitch, ResNet-18 (mean of folds 0–1)", 0.6667, True)]
     fig, ax = plt.subplots(figsize=(8, 3.4))
     for i, (lab, v, cnn) in enumerate(rows):
         y = len(rows) - 1 - i
@@ -175,6 +176,35 @@ def fig_baselines(s1):
     save(fig, "baselines_vs_cnn.png")
 
 
+def fig_inputs(s2):
+    """Grid, folds 0-1: mel vs. linear vs. pitch, per model, all labels and 20% labels. Dot = one fold."""
+    g = s2[s2.approach.isin(["sup", "sup20"])]
+    g = g[g.fold.isin([0, 1])]
+    inputs, models = ["mel", "linear", "pitch"], ["custom", "resnet18", "efficientnet_b0"]
+    in_name = {"mel": "Mel", "linear": "Linear", "pitch": "Pitch"}
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
+    for ax, ap, title in zip(axes, ["sup", "sup20"], ["All labels", "20% of the labels"]):
+        for i, d in enumerate(inputs):
+            for j, m in enumerate(models):
+                v = g[(g.data == d) & (g.model == m) & (g.approach == ap)].test_macro_f1.to_numpy()
+                if not len(v):
+                    continue
+                x = i + (j - 1) * 0.26
+                ax.bar(x, v.mean(), width=0.24, color=MODEL_COLOR[m], label=MODEL_NAME[m] if i == 0 else None)
+                ax.scatter(np.full(len(v), x), v, s=14, color=INK, zorder=3)
+                ax.text(x, v.max() + 0.015, f"{v.mean():.2f}", ha="center", color=INK2, fontsize=8)
+        ax.set_xticks(range(len(inputs)), [in_name[d] for d in inputs])
+        ax.grid(axis="x", visible=False)
+        ax.set_title(title)
+    axes[0].set_ylabel("Macro F1 (bar = mean, dot = one fold)")
+    axes[0].set_ylim(0, 0.75)
+    axes[1].legend(loc="upper left", fontsize=8.5)
+    fig.suptitle("Folds 0–1: pitch is the best input; the from-scratch CNN wins only on mel",
+                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.tight_layout()
+    save(fig, "inputs_compared.png")
+
+
 if __name__ == "__main__":
     s1 = pd.read_csv(RES / "session1_kaggle.csv")
     s2 = pd.read_csv(RES / "session2_kaggle.csv")
@@ -185,3 +215,4 @@ if __name__ == "__main__":
     fig_pseudo_labels(logs)
     fig_overfitting(logs)
     fig_baselines(s1)
+    fig_inputs(s2)
