@@ -220,6 +220,13 @@ keeps old results in `archive/`, checks the semi-supervised method on fold 0, ru
 before Kaggle's 12-hour limit. Run it again to continue; finished runs are skipped and an interrupted run
 continues from its last finished epoch.
 
+*Saving (added 23 Nov):* a run in the interactive editor loses `/kaggle/working` when the session ends, so the
+notebook now also uploads `runs/` and `archive/` to a private Kaggle dataset, `makam-cnn-results`. This happens
+at the start, about every 10 minutes after a run finishes, and at the end. The end-of-session upload includes the
+checkpoints of runs that were cut off. Each upload is a new dataset version, so nothing is overwritten. This
+needs a one-time `KAGGLE_API_TOKEN` secret in the notebook (*Add-ons → Secrets*). To continue in a later
+session, attach `makam-cnn-results` as an input.
+
 **3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
 
 ## Repository layout
