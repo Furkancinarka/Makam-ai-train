@@ -2,6 +2,8 @@
 #   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
 torch>=2.4
 torchvision
+timm>=1.0          # DeiT (ViT experiments)
+transformers>=4.45 # AST (ViT experiments)
 torchcrepe>=0.0.24
 librosa>=0.11
 soundfile>=0.13
