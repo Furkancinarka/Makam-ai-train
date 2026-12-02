@@ -10,12 +10,18 @@ Examples
     CUDA_VISIBLE_DEVICES=1 python src/run_grid.py --shard 1/2 &
     python src/run_grid.py --sync-only --resume-from /kaggle/input/<previous-notebook-output>
     python src/run_grid.py --summary-only                          # rebuild runs/summary.csv
+    python src/run_grid.py --order data --claim-dir /tmp/claims    # all of one input first; with a claim dir,
+                                                                   # several processes share one job queue
 Exit codes: 0 = grid finished (for this shard), 3 = stopped by the time budget (run it again).
+
+Every finished run is also appended to <runs>/results_log.csv (never rewritten) and printed to the log as a
+"RESULT_CSV," line, so the numbers survive even if the run folders are lost.
 """
 import argparse
 import csv
 import itertools
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -25,21 +31,42 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+COLUMNS = ["name", "model", "data", "approach", "fold", "test_acc", "test_macro_f1",
+           "test_macro_precision", "test_macro_recall", "minutes"]
+
+
+def result_row(path):
+    r = json.load(open(path))
+    a = r["args"]
+    return [r["name"], a["model"], a["data"], a["approach"], a["fold"],
+            round(r["test_acc"], 4), round(r["test_macro_f1"], 4),
+            round(r.get("test_macro_precision", float("nan")), 4),
+            round(r.get("test_macro_recall", float("nan")), 4), round(r["minutes"], 1)]
+
+
 def summarize(runs):
-    rows = []
-    for p in sorted(Path(runs).glob("*/result.json")):
-        r = json.load(open(p))
-        a = r["args"]
-        rows.append([r["name"], a["model"], a["data"], a["approach"], a["fold"],
-                     round(r["test_acc"], 4), round(r["test_macro_f1"], 4),
-                     round(r.get("test_macro_precision", float("nan")), 4),
-                     round(r.get("test_macro_recall", float("nan")), 4), round(r["minutes"], 1)])
-    with open(Path(runs) / "summary.csv", "w", newline="") as f:
+    """Rebuild <runs>/summary.csv from every result.json (written to a temp file, then swapped in)."""
+    rows = [result_row(p) for p in sorted(Path(runs).glob("*/result.json"))]
+    tmp = Path(runs) / f"summary.{os.getpid()}.tmp"
+    with open(tmp, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["name", "model", "data", "approach", "fold", "test_acc", "test_macro_f1",
-                    "test_macro_precision", "test_macro_recall", "minutes"])
+        w.writerow(COLUMNS)
         w.writerows(rows)
+    tmp.replace(Path(runs) / "summary.csv")
     return len(rows)
+
+
+def log_result(runs, result_json):
+    """Append one finished run to <runs>/results_log.csv (append-only) and print it as a CSV line."""
+    row = [time.strftime("%Y-%m-%d %H:%M")] + result_row(result_json)
+    log = Path(runs) / "results_log.csv"
+    new = not log.exists()
+    with open(log, "a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["finished"] + COLUMNS)
+        w.writerow(row)
+    print("RESULT_CSV," + ",".join(map(str, row)), flush=True)
 
 
 def sync(runs, src):
@@ -72,6 +99,11 @@ def main():
     ap.add_argument("--resume-from", default=None)
     ap.add_argument("--sync-only", action="store_true")
     ap.add_argument("--summary-only", action="store_true")
+    ap.add_argument("--order", choices=["fold", "data"], default="fold",
+                    help="fold: complete folds first; data: all folds of the first --data type first, then the next")
+    ap.add_argument("--claim-dir", default=None,
+                    help="shared job queue: each job is claimed by creating <claim-dir>/<name>; processes that "
+                         "share the dir never run the same job (replaces --shard)")
     a = ap.parse_args()
 
     if a.resume_from:
@@ -83,15 +115,27 @@ def main():
 
     sizes = {k: int(v) for k, v in (x.split("=") for x in a.sizes)}
     i, n = map(int, a.shard.split("/"))
-    jobs = [(m, d, ap_, f) for f, m, d, ap_ in itertools.product(a.fold_list, a.models, a.data, a.approaches)]
-    jobs = jobs[i::n]
+    if a.order == "data":
+        jobs = [(m, d, ap_, f) for d, f, m, ap_ in itertools.product(a.data, a.fold_list, a.models, a.approaches)]
+    else:
+        jobs = [(m, d, ap_, f) for f, m, d, ap_ in itertools.product(a.fold_list, a.models, a.data, a.approaches)]
+    if a.claim_dir:
+        os.makedirs(a.claim_dir, exist_ok=True)
+    else:
+        jobs = jobs[i::n]
     deadline = time.time() + a.budget_hours * 3600
     for k, (m, d, ap_, f) in enumerate(jobs, 1):
-        if (Path(a.runs) / f"{m}_{d}_{ap_}_fold{f}" / "result.json").exists():
+        name = f"{m}_{d}_{ap_}_fold{f}"
+        if (Path(a.runs) / name / "result.json").exists():
             continue
         if time.time() > deadline:
             print("time budget used up; run again to continue", flush=True)
             summarize(a.runs); sys.exit(3)
+        if a.claim_dir:
+            try:
+                os.mkdir(Path(a.claim_dir) / name)  # atomic: only one process gets each job
+            except FileExistsError:
+                continue
         print(f"[{k}/{len(jobs)}] {m} {d} {ap_} fold{f}", flush=True)
         rc = subprocess.call([sys.executable, str(HERE / "train_cnn.py"), "--model", m, "--data", d,
                               "--approach", ap_, "--fold", str(f), "--epochs", str(a.epochs),
@@ -100,6 +144,8 @@ def main():
                               "--accum", "2" if (d == "linear" and sizes.get(d, 224) == 0) else "1",
                               "--data-dir", a.data_dir, "--folds", a.folds, "--deadline", str(deadline)]
                              + (["--no-pretrained"] if a.no_pretrained else []))
+        if rc == 0 and (Path(a.runs) / name / "result.json").exists():
+            log_result(a.runs, Path(a.runs) / name / "result.json")
         summarize(a.runs)
         if rc == 3:
             print("time budget used up; run again to continue", flush=True); sys.exit(3)

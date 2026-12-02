@@ -273,6 +273,15 @@ checkpoints of runs that were cut off. Each upload is a new dataset version, so 
 needs a one-time `KAGGLE_API_TOKEN` secret in the notebook (*Add-ons → Secrets*). To continue in a later
 session, attach `makam-cnn-results` as an input.
 
+*Whole grid and CSV results (added 3 Dec):* the notebook now carries its own copy of `train_cnn.py` and
+`run_grid.py` (written by its first two cells; `python src/sync_notebook.py` copies them in after a change), so on
+Kaggle only the notebook and the data are needed. It runs all 90 supervised runs, all pitch runs first, then mel,
+then linear. Both GPUs share one job list. Every finished run is appended to `runs/results_log.csv` and printed in
+the log as a `RESULT_CSV,...` line. The last cell prints `summary.csv` and `results_log.csv` in full. Use *Save
+Version → Save & Run All*, so that `/kaggle/working` is kept as the version's output. The training script is now
+Denli's version from `denli-vit`: CNN training is unchanged, but it also saves the class probabilities
+(`test_prob.npy`) for per-recording results.
+
 **3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
 
 ## Repository layout
@@ -282,6 +291,7 @@ kod/makam_veri.py           data pipeline (Muhammed Denli)
 src/export_features.py      turns the pipeline output into compact arrays for Kaggle (no audio)
 src/train_cnn.py            one training run (model, input, approach, fold)
 src/run_grid.py             runs the grid, with a time limit and resume
+src/sync_notebook.py        copies train_cnn.py and run_grid.py into the Kaggle notebook
 src/make_figures.py         README figures from results/
 notebooks/kaggle_cnn.ipynb  the Kaggle notebook
 results/                    result tables and training logs copied from Kaggle

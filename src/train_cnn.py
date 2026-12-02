@@ -1,6 +1,9 @@
-"""CNN experiments: supervised and semi-supervised makam classification, one fold per run.
+"""CNN and ViT experiments: supervised and semi-supervised makam classification, one fold per run.
 
-Methods (3): resnet50 (pretrained), efficientnet_b0 (pretrained), custom (trained from scratch).
+Methods: resnet50 (pretrained), efficientnet_b0 (pretrained), custom (trained from scratch);
+         ViTs: ast (AST, ImageNet -> AudioSet) and deit (DeiT-B distilled 384, ImageNet). AST was initialised
+         from these DeiT weights, so ast vs. deit isolates the effect of AudioSet pretraining. Both use
+         non-overlapping 16x16 patches on the stored-size input (time padded to whole patches).
 Data types (3): mel, linear, pitch  (224x224 images from features/cache/<type>.npy).
 Approaches (2): sup   = all training labels.
                 semi  = only --label-frac of the training RECORDINGS keep labels, the rest is
@@ -46,14 +49,63 @@ class CustomCNN(nn.Module):
         return self.head(self.features(x))
 
 
-class Net(nn.Module):
-    """Takes a (B,1,H,W) image in [0,1]; handles normalisation and channel replication."""
+VIT = ("ast", "deit")
+AST_CKPT = "MIT/ast-finetuned-audioset-10-10-0.4593"
+DEIT_CKPT = "deit_base_distilled_patch16_384.fb_in1k"
 
-    def __init__(self, name, n_cls, pretrained, img_size):
+
+def build_ast(n_cls, hw, pretrained):
+    """AST for an (H, W) = (freq, time) input with non-overlapping 16x16 patches.
+
+    The AudioSet checkpoint uses overlapping patches (stride 10) on 128 x 1024 inputs. Its position embeddings
+    are resampled to the new patch grid; all other weights carry over (the patch kernel is still 16x16)."""
+    from transformers import ASTConfig, ASTForAudioClassification
+    cfg = ASTConfig.from_pretrained(AST_CKPT, num_mel_bins=hw[0], max_length=hw[1], frequency_stride=16,
+                                    time_stride=16, num_labels=n_cls)
+    m = ASTForAudioClassification(cfg)
+    if pretrained:
+        from timm.layers import resample_abs_pos_embed
+        src = ASTForAudioClassification.from_pretrained(AST_CKPT)
+        old_grid = src.audio_spectrogram_transformer.embeddings.get_shape(src.config)       # (12, 101)
+        new_grid = m.audio_spectrogram_transformer.embeddings.get_shape(cfg)
+        sd = {k: v for k, v in src.state_dict().items() if not k.startswith("classifier.dense")}  # new 20-way layer
+        k = "audio_spectrogram_transformer.embeddings.position_embeddings"
+        sd[k] = resample_abs_pos_embed(sd[k], new_size=new_grid, old_size=old_grid, num_prefix_tokens=2)  # cls + dist
+        missing, unexpected = m.load_state_dict(sd, strict=False)
+        assert not unexpected and set(missing) == {"classifier.dense.weight", "classifier.dense.bias"}, \
+            (missing, unexpected)
+        del src
+    return m
+
+
+def build_deit(n_cls, hw, pretrained):
+    """DeiT-B distilled (ImageNet) for an (H, W) input; timm resamples the position embeddings itself."""
+    import timm
+    return timm.create_model(DEIT_CKPT, pretrained=pretrained, num_classes=n_cls, img_size=hw)
+
+
+class Net(nn.Module):
+    """Takes a (B,1,H,W) image in [0,1]; handles normalisation and channel replication.
+
+    in_hw: stored input size, needed by the ViTs (position embeddings depend on it).
+    in_stats: (mean, std) of the training inputs in [0,1]; AST normalises to mean 0, std 0.5 as in its pretraining."""
+
+    def __init__(self, name, n_cls, pretrained, img_size, in_hw=None, in_stats=None):
         super().__init__()
         self.name, self.img_size = name, img_size
-        self.imagenet = name != "custom"
-        if name == "resnet50":
+        self.imagenet = name not in ("custom", "ast")
+        self.vit = name in VIT
+        if self.vit:
+            h, w = (img_size, img_size) if img_size else in_hw
+            self.vit_hw = (-(-h // 16) * 16, -(-w // 16) * 16)  # padded up to whole patches, e.g. 375 -> 384
+        if name == "ast":  # only AST gets these buffers, so older CNN checkpoints still load
+            self.register_buffer("in_mean", torch.tensor(float(in_stats[0])))
+            self.register_buffer("in_std", torch.tensor(float(in_stats[1])))
+        if name == "deit":
+            m = build_deit(n_cls, self.vit_hw, pretrained)
+        elif name == "ast":
+            m = build_ast(n_cls, self.vit_hw, pretrained)
+        elif name == "resnet50":
             m = torchvision.models.resnet50(weights="IMAGENET1K_V2" if pretrained else None)
             m.fc = nn.Linear(m.fc.in_features, n_cls)
         elif name == "resnet18":
@@ -73,6 +125,11 @@ class Net(nn.Module):
     def forward(self, x):
         if self.img_size and (x.shape[-2], x.shape[-1]) != (self.img_size, self.img_size):  # 0 = keep stored size
             x = F.interpolate(x, size=(self.img_size, self.img_size), mode="bilinear", align_corners=False)
+        if self.vit:  # pad with 0 (= -80 dB, silence) at the high-frequency / late end
+            x = F.pad(x, (0, self.vit_hw[1] - x.shape[-1], 0, self.vit_hw[0] - x.shape[-2]))
+        if self.name == "ast":  # AST takes (B, time, freq)
+            x = (x - self.in_mean) / (2 * self.in_std)
+            return self.net(input_values=x[:, 0].transpose(1, 2)).logits
         x = (x.expand(-1, 3, -1, -1) - self.mean) / self.std if self.imagenet else (x - 0.5) / 0.25
         return self.net(x)
 
@@ -140,22 +197,35 @@ def batch(X, idx, dev):
     return x / 255.0 if X.dtype == torch.uint8 else x
 
 
+def input_stats(X, idx, seed, n=1000):
+    """Mean and std of the inputs in [0,1] over up to n training segments (AST normalises with them)."""
+    sub = np.random.RandomState(seed).choice(idx, min(n, len(idx)), replace=False)
+    s = s2 = cnt = 0.0
+    for i in range(0, len(sub), 100):
+        x = batch(X, sub[i:i + 100], "cpu").double()
+        s, s2, cnt = s + float(x.sum()), s2 + float((x * x).sum()), cnt + x.numel()
+    m = s / cnt
+    return m, math.sqrt(max(s2 / cnt - m * m, 1e-12))
+
+
 @torch.no_grad()
 def evaluate(model, X, y, idx, dev, bs=128):
+    """Predicted classes, accuracy, macro F1 and the class probabilities (float16, for per-recording results)."""
     model.eval()
-    preds = []
+    probs = []
     for i in range(0, len(idx), bs):
         with torch.autocast("cuda", dtype=torch.float16):
-            preds.append(model(batch(X, idx[i:i + bs], dev)).argmax(1).cpu())
-    p = torch.cat(preds).numpy()
+            probs.append(F.softmax(model(batch(X, idx[i:i + bs], dev)).float(), 1).cpu())
+    prob = torch.cat(probs).numpy()
+    p = prob.argmax(1)
     t = y[idx].numpy()
-    return p, float((p == t).mean()), float(f1_score(t, p, average="macro"))
+    return p, float((p == t).mean()), float(f1_score(t, p, average="macro")), prob.astype(np.float16)
 
 
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom"])
+    ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom", *VIT])
     ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch"])
     ap.add_argument("--approach", required=True, choices=["sup", "sup20", "semi"],
                     help="sup = all labels; sup20 = only the --label-frac labelled part (baseline for semi); "
@@ -163,7 +233,8 @@ def main():
     ap.add_argument("--fold", type=int, required=True)
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=None, help="default 3e-4 pretrained, 1e-3 custom")
+    ap.add_argument("--lr", type=float, default=None,
+                    help="default 3e-4 pretrained CNN, 5e-5 ViT (ast, deit), 1e-3 custom")
     ap.add_argument("--img-size", type=int, default=224, help="0 = train at the stored size, no resize")
     ap.add_argument("--accum", type=int, default=1, help="split each batch into N pieces to save GPU memory")
     ap.add_argument("--no-pretrained", action="store_true")
@@ -194,8 +265,10 @@ def main():
     X, y, tr, te, rec = load_data(a.data, a.fold, a.data_dir, a.folds)
     n_cls = int(y.max()) + 1
     pretrained = a.model != "custom" and not a.no_pretrained
-    model = Net(a.model, n_cls, pretrained, a.img_size).to(dev).to(memory_format=torch.channels_last)
-    lr = a.lr or (3e-4 if a.model != "custom" else 1e-3)
+    stats = input_stats(X, tr, a.seed + a.fold) if a.model == "ast" else None  # training folds only
+    model = Net(a.model, n_cls, pretrained, a.img_size, in_hw=tuple(X.shape[1:]), in_stats=stats)
+    model = model.to(dev).to(memory_format=torch.channels_last)
+    lr = a.lr or (1e-3 if a.model == "custom" else 5e-5 if a.model in VIT else 3e-4)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scaler = torch.amp.GradScaler()
 
@@ -297,7 +370,7 @@ def main():
             h["pseudo_weight"] = lam
         final_model = teacher if teacher is not None else model  # semi: the teacher is the result
         if (ep + 1) % 5 == 0 or ep + 1 == a.epochs:
-            _, h["test_acc"], h["test_f1"] = evaluate(final_model, X, y, te, dev)
+            _, h["test_acc"], h["test_f1"], _ = evaluate(final_model, X, y, te, dev)
         hist.append(h)
         print(json.dumps(h), flush=True)
         if not a.bench:  # write progress after every epoch so nothing is lost on a cut-off
@@ -313,19 +386,22 @@ def main():
                 raise SystemExit(3)
 
     final_model = teacher if teacher is not None else model
-    pred, acc, f1 = evaluate(final_model, X, y, te, dev)  # last epoch, no test-based selection
+    pred, acc, f1, prob = evaluate(final_model, X, y, te, dev)  # last epoch, no test-based selection
     cm = np.zeros((n_cls, n_cls), dtype=int)
     np.add.at(cm, (y[te].numpy(), pred), 1)
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "test_idx.npy", te)
     np.save(out / "test_pred.npy", pred)
+    np.save(out / "test_prob.npy", prob)  # (n_test, n_cls) float16, rows in test_idx order
     torch.save(final_model.state_dict(), out / "model.pt")
     from sklearn.metrics import precision_score, recall_score
     t_true = y[te].numpy()
     json.dump({"name": name, "args": vars(a), "test_acc": acc, "test_macro_f1": f1,
                "test_macro_precision": float(precision_score(t_true, pred, average="macro", zero_division=0)),
                "test_macro_recall": float(recall_score(t_true, pred, average="macro", zero_division=0)),
-               "confusion_matrix": cm.tolist(), "history": hist, "minutes": (time.time() - t0) / 60},
+               "confusion_matrix": cm.tolist(), "history": hist, "minutes": (time.time() - t0) / 60,
+               "lr": lr, "params_m": sum(p.numel() for p in model.parameters()) / 1e6, "input_stats": stats,
+               "gpu": torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu"},
               open(out / "result.json", "w"), indent=1)
     ckpt.unlink(missing_ok=True)
     print(f"DONE {name}: acc={acc:.4f} macroF1={f1:.4f} in {(time.time() - t0) / 60:.1f} min")
