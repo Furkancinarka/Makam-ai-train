@@ -122,6 +122,43 @@ is settled).
 *Correction:* the 22 November setup (in the *Findings log*) gives the custom CNN as ~1.6 M parameters. That number
 came from a wrong comment in the code. Every training log reports 2.4 M, so the model itself never changed.
 
+## Main findings in short (3 December 2026)
+
+A summary of the findings below, after the complete grid (90 runs, 5 folds) and the results per recording. The
+numbers in brackets point to the detailed findings. Macro F1; chance with 20 makams is 0.05.
+
+1. **Pitch is the best input for every model** (10). Per 30-second segment, all labels:
+
+   | Model | Mel | Linear | Pitch |
+   |---|---|---|---|
+   | Custom CNN (from scratch) | **0.56** | 0.43 | 0.61 |
+   | ResNet-18 (pretrained) | 0.43 | **0.55** | **0.66** |
+   | EfficientNet-B0 (pretrained) | 0.40 | 0.44 | 0.65 |
+
+   Pitch is also the most stable input (standard deviation over the folds below 1 point) and among the cheapest to
+   train (5–9 minutes per run, against 15–35 for linear).
+2. **Per whole recording, the best models get 4 out of 5 recordings right** (12): 0.80 on pitch for ResNet-18 and
+   EfficientNet-B0, against 0.68 for the best simple baseline (kNN on the tonic-aligned pitch histogram). Combining
+   a recording's segments adds 7–15 points over the per-segment score.
+3. **Which model wins depends on the input** (8, 10, 12). The small CNN trained from scratch wins on mel, on every
+   fold (0.69 per recording); the pretrained models memorise the mel training data (5). ResNet-18 wins on linear
+   (0.64 per recording). On pitch, ResNet-18 and EfficientNet-B0 are tied per recording (0.800 vs. 0.799).
+4. **Fewer labels hurt a lot, except on pitch** (9, 10, 11). With 20% of the labels, pitch still reaches 0.52 per
+   segment and 0.66 per recording (ResNet-18), 79% of its all-label score; mel and linear fall to 0.17–0.29.
+5. **The mistakes are between makams that are close in music theory** (12): beyati ↔ uşşak, suzinak → hicazkar,
+   mahur ↔ rast, ferahnak → segah, neva and muhayyer → beyati. These pairs share most of their notes and often the
+   tonic. Saba is recognised best (97% of its recordings), neva and muhayyer worst (57–60%).
+6. **The model knows when it is unsure** (12): when it is more than 90% sure (about a quarter of the recordings) it
+   is right 99% of the time; below 30%, only 23%. A prototype can answer "unsure" instead of guessing.
+7. **Semi-supervised learning has not paid off yet** (6): tested on mel, fold 0 only, +2 points for the custom CNN
+   and −1 for ResNet-18 over the same 20% labels. The models learn from their own wrong guesses. A new method with
+   one pseudo-label per recording (`semirec`) is set up for pitch (*Next steps*, item 7).
+8. **Smaller findings:** shrinking the linear spectrogram to 224 × 224 costs about 9 points (2); rerunning a model
+   gives the same result within 2.5 points, 0.7 on average (11).
+
+**Not known yet:** whether `semirec` beats the 20% baseline on pitch, and how well the models do on recordings from
+other sources. All results are on recordings the models never saw during training, but from the same collection.
+
 ## Findings so far
 
 **1. Measuring pitch from the tonic matters most.** With a simple classifier (kNN), the tonic-aligned pitch
