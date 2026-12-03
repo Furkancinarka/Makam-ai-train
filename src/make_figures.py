@@ -154,15 +154,31 @@ def fig_overfitting(logs):
     save(fig, "overfitting.png")
 
 
+BASELINES = [("Mel, logistic regression (Denli)", 0.25, False),
+             ("Linear, logistic regression (Denli)", 0.30, False),
+             ("Pitch histogram PD, kNN (Denli)", 0.46, False),
+             ("Pitch histogram PCD, kNN (Denli)", 0.50, False)]
+
+
 def fig_baselines(s1):
     d = s1[(s1.data == "mel") & (s1.approach == "sup") & (s1.model == "custom")]
-    rows = [("Mel, logistic regression (Denli)", 0.25, False),
-            ("Linear, logistic regression (Denli)", 0.30, False),
-            ("Pitch histogram PD, kNN (Denli)", 0.46, False),
-            ("Pitch histogram PCD, kNN (Denli)", 0.50, False),
-            ("Mel, custom CNN (mean of 4 folds)", float(d.test_macro_f1.mean()), True),
-            ("Linear, ResNet-18 (fold 0)", 0.5656, True),
-            ("Pitch, ResNet-18 (mean of folds 0–1)", 0.6667, True)]
+    rows = BASELINES + [("Mel, custom CNN (mean of 4 folds)", float(d.test_macro_f1.mean()), True),
+                        ("Linear, ResNet-18 (fold 0)", 0.5656, True),
+                        ("Pitch, ResNet-18 (mean of folds 0–1)", 0.6667, True)]
+    baseline_bars(rows, "baselines_vs_cnn.png")
+
+
+def fig_baselines_5fold(s3):
+    """Same comparison, CNN bars = mean of all 5 folds of the complete grid (session 3)."""
+    def f1(model, data):
+        return float(s3[(s3.model == model) & (s3.data == data) & (s3.approach == "sup")].test_macro_f1.mean())
+    rows = BASELINES + [("Mel, custom CNN (5 folds)", f1("custom", "mel"), True),
+                        ("Linear, ResNet-18 (5 folds)", f1("resnet18", "linear"), True),
+                        ("Pitch, ResNet-18 (5 folds)", f1("resnet18", "pitch"), True)]
+    baseline_bars(rows, "baselines_vs_cnn_5fold.png")
+
+
+def baseline_bars(rows, name):
     fig, ax = plt.subplots(figsize=(8, 3.4))
     for i, (lab, v, cnn) in enumerate(rows):
         y = len(rows) - 1 - i
@@ -173,13 +189,14 @@ def fig_baselines(s1):
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Macro F1 per 30-second segment (5-fold, recording-grouped)")
     ax.set_title("CNNs (blue) vs. Denli's simple baselines (gray)")
-    save(fig, "baselines_vs_cnn.png")
+    save(fig, name)
 
 
-def fig_inputs(s2):
-    """Grid, folds 0-1: mel vs. linear vs. pitch, per model, all labels and 20% labels. Dot = one fold."""
-    g = s2[s2.approach.isin(["sup", "sup20"])]
-    g = g[g.fold.isin([0, 1])]
+def fig_inputs(s, folds=(0, 1), name="inputs_compared.png",
+               heading="Folds 0–1: pitch is the best input; the from-scratch CNN wins only on mel"):
+    """Grid: mel vs. linear vs. pitch, per model, all labels and 20% labels. Dot = one fold."""
+    g = s[s.approach.isin(["sup", "sup20"])]
+    g = g[g.fold.isin(folds)]
     inputs, models = ["mel", "linear", "pitch"], ["custom", "resnet18", "efficientnet_b0"]
     in_name = {"mel": "Mel", "linear": "Linear", "pitch": "Pitch"}
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
@@ -199,15 +216,15 @@ def fig_inputs(s2):
     axes[0].set_ylabel("Macro F1 (bar = mean, dot = one fold)")
     axes[0].set_ylim(0, 0.75)
     axes[1].legend(loc="upper left", fontsize=8.5)
-    fig.suptitle("Folds 0–1: pitch is the best input; the from-scratch CNN wins only on mel",
-                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.suptitle(heading, x=0.01, ha="left", fontweight="bold", fontsize=11)
     fig.tight_layout()
-    save(fig, "inputs_compared.png")
+    save(fig, name)
 
 
 if __name__ == "__main__":
     s1 = pd.read_csv(RES / "session1_kaggle.csv")
     s2 = pd.read_csv(RES / "session2_kaggle.csv")
+    s3 = pd.read_csv(RES / "session3_kaggle.csv")   # the complete grid, all 5 folds
     logs = pd.read_csv(RES / "epoch_logs.csv")
     fig_mel_by_fold(s1)
     fig_linear_size(s1)
@@ -216,3 +233,6 @@ if __name__ == "__main__":
     fig_overfitting(logs)
     fig_baselines(s1)
     fig_inputs(s2)
+    fig_inputs(s3, folds=(0, 1, 2, 3, 4), name="grid_5fold.png",
+               heading="All 5 folds: pitch is the best input; the from-scratch CNN wins only on mel")
+    fig_baselines_5fold(s3)

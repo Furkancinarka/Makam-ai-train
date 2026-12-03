@@ -12,3 +12,11 @@ are the semi-supervised check (mel, fold 0). The rows marked `grid, session 2` a
 and 1 (all labels and 20% labels, mel / linear / pitch). Mel runs that were already in session 1 were rerun; their
 session-1 score is given in the note. Not finished when the log was copied: the custom CNN on linear and pitch,
 fold 1. Precision and recall are in each run's `result.json` on Kaggle, not in the log, so they are not in this file.
+
+`session3_kaggle.csv` — third Kaggle session (2–3 Dec 2026), run with *Save & Run All*: the complete supervised grid,
+3 models × mel / linear / pitch × all labels (`sup`) / 20% labels (`sup20`) × 5 folds = 90 runs, all trained in this
+one session (the fold 0–1 runs of session 2 were redone, so all 90 come from the same code). This is the notebook's
+`runs/results_log.csv`, copied from the version log; `finished` is the time the run ended (Kaggle clock, UTC). It
+has accuracy, macro F1, macro precision and macro recall. Each run's folder in the version output also has the
+confusion matrix, the training history, the predictions and the class probabilities per test segment
+(`test_prob.npy`).
