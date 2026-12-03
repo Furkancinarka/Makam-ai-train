@@ -7,3 +7,8 @@ kaggle_dataset*/
 runs*/
 __pycache__/
 *.pyc
+
+# result archives downloaded from Kaggle (large; summaries are committed as CSV)
+results/**/*.zip
+# CatBoost training logs
+catboost_info/
