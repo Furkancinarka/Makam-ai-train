@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
-NAME = re.compile(r"^(?P<model>.+)_(?P<data>mel|linear|pitch)_(?P<approach>sup20|sup|semi)_fold(?P<fold>\d)$")
+NAME = re.compile(r"^(?P<model>.+)_(?P<data>mel|linear|pitch)_(?P<approach>sup20|sup|semirec|semi)_fold(?P<fold>\d)$")
 
 
 def find_runs(sources):

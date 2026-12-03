@@ -9,6 +9,9 @@ Approaches (2): sup   = all training labels.
                 semi  = only --label-frac of the training RECORDINGS keep labels, the rest is
                         unlabeled; FixMatch-style pseudo-labelling (confident weak-view
                         predictions supervise the strongly augmented view).
+                semirec = semi, but each unlabelled RECORDING gets one pseudo-label: the teacher's class
+                        probabilities are averaged over all its segments (they share one makam) once per epoch,
+                        and only recordings above --rec-threshold are used, all their segments with that label.
 Folds (5): splits/folds.csv (recording-level, shared with the ViT experiments).
 
 Example:
@@ -50,6 +53,7 @@ class CustomCNN(nn.Module):
 
 
 VIT = ("ast", "deit")
+SEMI = ("semi", "semirec")
 AST_CKPT = "MIT/ast-finetuned-audioset-10-10-0.4593"
 DEIT_CKPT = "deit_base_distilled_patch16_384.fb_in1k"
 
@@ -209,6 +213,36 @@ def input_stats(X, idx, seed, n=1000):
 
 
 @torch.no_grad()
+def recording_pseudo_labels(teacher, X, unl, rec, y, rec_prior, dev, threshold, bs=256):
+    """semirec: one pseudo-label per unlabelled recording, from the teacher's average over its segments.
+
+    Distribution alignment at recording level: the average prediction over all unlabelled recordings is scaled to
+    the makam shares of the labelled recordings, so a few makams cannot take over. Returns the segments of the
+    recordings whose vote reaches the threshold, their pseudo-labels, and (for the log only) how many recordings
+    were used and how many of their pseudo-labels are right (y is never used for training)."""
+    teacher.eval()
+    probs = []
+    for i in range(0, len(unl), bs):
+        with torch.autocast("cuda", dtype=torch.float16):
+            probs.append(F.softmax(teacher(batch(X, unl[i:i + bs], dev)).float(), 1).cpu())
+    P = torch.cat(probs).double().numpy()
+    keys, inv = np.unique(rec[unl], return_inverse=True)
+    R = np.zeros((len(keys), P.shape[1]))
+    np.add.at(R, inv, P)
+    R /= np.bincount(inv)[:, None]
+    R *= rec_prior / np.maximum(R.mean(0), 1e-8)
+    R /= R.sum(1, keepdims=True)
+    conf, pl = R.max(1), R.argmax(1)
+    ok = conf >= threshold
+    true_rec = np.zeros(len(keys), dtype=np.int64)
+    true_rec[inv] = y[unl]
+    keep = ok[inv]
+    info = {"pseudo_rec_used": float(ok.mean()),
+            "pseudo_rec_precision": float((pl[ok] == true_rec[ok]).mean()) if ok.any() else float("nan")}
+    return unl[keep], pl[inv][keep], info
+
+
+@torch.no_grad()
 def evaluate(model, X, y, idx, dev, bs=128):
     """Predicted classes, accuracy, macro F1 and the class probabilities (float16, for per-recording results)."""
     model.eval()
@@ -227,9 +261,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom", *VIT])
     ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch"])
-    ap.add_argument("--approach", required=True, choices=["sup", "sup20", "semi"],
+    ap.add_argument("--approach", required=True, choices=["sup", "sup20", *SEMI],
                     help="sup = all labels; sup20 = only the --label-frac labelled part (baseline for semi); "
-                         "semi = labelled part + pseudo-labels on the rest")
+                         "semi = labelled part + pseudo-labels on the rest, per segment; "
+                         "semirec = the same, with one pseudo-label per unlabelled recording (vote of its segments)")
     ap.add_argument("--fold", type=int, required=True)
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=32)
@@ -243,6 +278,8 @@ def main():
     ap.add_argument("--warmup", type=int, default=3, help="semi: epochs of labeled-only training")
     ap.add_argument("--ramp", type=int, default=3, help="semi: epochs over which pseudo-label weight grows 0 -> 1")
     ap.add_argument("--ema", type=float, default=0.999, help="semi: teacher = moving average of the student")
+    ap.add_argument("--rec-threshold", type=float, default=0.9,
+                    help="semirec: a recording is pseudo-labelled when its averaged confidence reaches this")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="runs")
     ap.add_argument("--bench", type=int, default=0, help="time N steps and exit")
@@ -276,18 +313,29 @@ def main():
     # semi (v2): pseudo-labels come from a slowly moving average of the network (EMA "teacher"), which is
     # steadier than the network itself; distribution alignment keeps a few classes from taking over.
     teacher, prior, run_mean = None, None, None
-    if a.approach == "semi":
+    y_np = y.numpy()
+    unl_rec = np.setdiff1d(tr, labeled)            # semirec: segments of the unlabelled training recordings
+    lab_recs = np.unique(rec[labeled])
+    rec_prior = np.bincount(y_np[[np.where(rec == r)[0][0] for r in lab_recs]], minlength=n_cls) / len(lab_recs) \
+        if a.approach == "semirec" else None       # makam shares of the labelled recordings
+    if a.approach in SEMI:
         import copy
         teacher = copy.deepcopy(model).eval()
         for p in teacher.parameters():
             p.requires_grad_(False)
-        prior = torch.bincount(y[labeled], minlength=n_cls).float().to(dev)
-        prior /= prior.sum()
-        run_mean = prior.clone()
+        if a.approach == "semi":
+            prior = torch.bincount(y[labeled], minlength=n_cls).float().to(dev)
+            prior /= prior.sum()
+            run_mean = prior.clone()
         if not a.bench:
             out.mkdir(parents=True, exist_ok=True)
-            (out / "semi_v2.txt").write_text("semi-supervised v2: EMA teacher, threshold 0.95, warm-up + ramp, "
-                                             "distribution alignment")
+            if a.approach == "semi":
+                (out / "semi_v2.txt").write_text("semi-supervised v2: EMA teacher, threshold 0.95, warm-up + ramp, "
+                                                 "distribution alignment")
+            else:
+                (out / "semi_v3.txt").write_text(f"semi-supervised v3 (semirec): EMA teacher, one pseudo-label per "
+                                                 f"recording (vote of its segments), threshold {a.rec_threshold}, "
+                                                 f"warm-up + ramp, distribution alignment per recording")
     steps_per_epoch = len(tr) // a.batch
     total = steps_per_epoch * a.epochs
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=total, pct_start=0.1)
@@ -302,23 +350,35 @@ def main():
         sched.load_state_dict(s["sched"]); scaler.load_state_dict(s["scaler"])
         hist, start_ep, spent = s["hist"], s["epoch"], s["minutes"]
         if teacher is not None:
-            teacher.load_state_dict(s["teacher"]); run_mean = s["run_mean"].to(dev)
+            teacher.load_state_dict(s["teacher"])
+            run_mean = s["run_mean"].to(dev) if s["run_mean"] is not None else None
         print(f"resuming {name} from epoch {start_ep}", flush=True)
     t0 = time.time() - spent * 60
     for ep in range(start_ep, a.epochs):
         model.train()
-        semi = a.approach == "semi" and ep >= a.warmup
+        semi = a.approach in SEMI and ep >= a.warmup
         if teacher is not None and ep == a.warmup:  # teacher starts from the warmed-up network, not from scratch
             teacher.load_state_dict(model.state_dict())
+        rec_pl, rec_info = None, {}
+        if semi and a.approach == "semirec":       # pseudo-labels per recording, renewed at every epoch
+            sel, sel_pl, rec_info = recording_pseudo_labels(teacher, X, unl_rec, rec, y_np, rec_prior, dev,
+                                                            a.rec_threshold)
+            rec_pl = (sel, torch.from_numpy(sel_pl))
+            semi = len(sel) > 0                     # no confident recording yet: labelled-only epoch
         lab_perm = np.random.permutation(len(labeled))
-        unl_perm = np.random.permutation(len(tr))
+        unl_perm = np.random.permutation(len(rec_pl[0]) if rec_pl is not None and semi else len(tr))
         loss_sum = mask_sum = pl_correct = 0.0
         lam = 0.0
         for s in range(steps_per_epoch):
             if semi:  # weight of the pseudo-label loss grows linearly over --ramp epochs after the warm-up
                 lam = min(1.0, (ep - a.warmup + (s + 1) / steps_per_epoch) / max(a.ramp, 1))
             li_all = labeled[lab_perm[(s * a.batch + np.arange(a.batch)) % len(labeled)]]
-            ui_all = tr[unl_perm[s * a.batch:(s + 1) * a.batch]] if semi else None
+            pl_all = None
+            if semi and rec_pl is not None:        # semirec: cycle through the pseudo-labelled segments
+                pos = unl_perm[(s * a.batch + np.arange(a.batch)) % len(unl_perm)]
+                ui_all, pl_all = rec_pl[0][pos], rec_pl[1][pos]
+            else:
+                ui_all = tr[unl_perm[s * a.batch:(s + 1) * a.batch]] if semi else None
             opt.zero_grad(set_to_none=True)
             # --accum k splits the batch into k pieces: same effective batch, less GPU memory
             for c in range(a.accum):
@@ -330,15 +390,19 @@ def main():
                     else:
                         ui = ui_all[c::a.accum]
                         xu = batch(X, ui, dev)
-                        with torch.no_grad():  # teacher labels the lightly changed copy
-                            q = F.softmax(teacher(weak(xu)).float(), 1)
-                            run_mean.mul_(0.999).add_(q.mean(0), alpha=0.001)
-                            q = q * (prior / run_mean)          # distribution alignment
-                            q = q / q.sum(1, keepdim=True)
-                        conf, pl = q.max(1)
+                        if pl_all is not None:  # semirec: label of the recording, every chosen segment counts
+                            pl = pl_all[c::a.accum].to(dev)
+                            m = torch.ones(len(ui), device=dev)
+                        else:
+                            with torch.no_grad():  # teacher labels the lightly changed copy
+                                q = F.softmax(teacher(weak(xu)).float(), 1)
+                                run_mean.mul_(0.999).add_(q.mean(0), alpha=0.001)
+                                q = q * (prior / run_mean)          # distribution alignment
+                                q = q / q.sum(1, keepdim=True)
+                            conf, pl = q.max(1)
+                            m = (conf >= a.threshold).float()
                         logits = model(torch.cat([strong(xl), strong(xu)]))
                         ll, ls = logits.split([len(xl), len(xu)])
-                        m = (conf >= a.threshold).float()
                         loss = F.cross_entropy(ll, yl) + lam * (F.cross_entropy(ls, pl, reduction="none") * m).mean()
                         mask_sum += float(m.mean()) / a.accum
                         pl_correct += float(((pl.cpu() == y[ui]) & (m.cpu() > 0)).sum()) / max(float(m.sum()), 1.0) / a.accum
@@ -368,6 +432,7 @@ def main():
             h["pseudo_mask_rate"] = mask_sum / steps_per_epoch
             h["pseudo_precision"] = pl_correct / steps_per_epoch
             h["pseudo_weight"] = lam
+        h.update(rec_info)
         final_model = teacher if teacher is not None else model  # semi: the teacher is the result
         if (ep + 1) % 5 == 0 or ep + 1 == a.epochs:
             _, h["test_acc"], h["test_f1"], _ = evaluate(final_model, X, y, te, dev)

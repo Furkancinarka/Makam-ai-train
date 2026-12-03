@@ -110,6 +110,9 @@ is settled).
   baseline that semi-supervised learning has to beat.
 - **Semi-supervised (`semi`):** the same 20% labels, plus the other 80% of the training recordings without labels.
   The model labels those itself (*pseudo-labels*) and learns from the guesses it is very sure about.
+- **Semi-supervised per recording (`semirec`, added 3 Dec):** the same, but each unlabelled recording gets one
+  pseudo-label: the average of the model's guesses over all its segments (they share one makam), used only when that
+  average is at least 90% sure. Renewed every epoch. Being tested on pitch (see *Next steps*, item 7).
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
   (for later analysis by recording type). `summary.csv` collects all runs; copies are kept in `results/`.
@@ -341,6 +344,15 @@ and test recording), made by `src/per_recording.py` from the third session's `re
    other sources.
 7. **Semi-supervised on pitch** (added 23 Nov): pitch loses the least with 20% labels (finding 9), so the next
    semi-supervised try starts there.
+   *Set up on 3 Dec, to be run on Kaggle:* 3 models × 5 folds with two methods, compared with `sup20` (same
+   labelled recordings) and `sup` of the grid:
+   - `semirec` (new): one pseudo-label per unlabelled recording, from the "teacher" network's average over all its
+     segments, used only when that average is at least 90% sure; every segment of the recording then gets that
+     label. Two reasons to expect this to work better than per-segment pseudo-labels: per recording the 20%-label
+     models are much more accurate (0.66 vs. 0.52 macro F1 on pitch, finding 12), and their confidence is
+     meaningful (above 0.9 the supervised model is right 99% of the time). The settings (90%, 3 labelled-only
+     epochs, 3 epochs ramp) are fixed in advance, not tuned on the test folds.
+   - `semi`: the per-segment method of finding 6 (so far only tested on mel), as a comparison.
 
 ## How to run
 
@@ -381,6 +393,10 @@ Denli's version from `denli-vit`: CNN training is unchanged, but it also saves t
 (`test_prob.npy`) for per-recording results.
 
 **3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
+
+*Semi-supervised on pitch (added 3 Dec):* the notebook's semi-supervised cell now runs `semirec` and `semi` on
+pitch for all folds (30 runs, about 3–4 hours); the finished supervised grid is switched off
+(`RUN_SUPERVISED_GRID = False`), so nothing besides the `bitirme2` dataset has to be attached.
 
 **4. Results per recording (added 3 Dec).** `src/per_recording.py` combines the segments of each test recording
 into one answer, in two ways: the average of the segments' class probabilities (*soft vote*), and the makam
