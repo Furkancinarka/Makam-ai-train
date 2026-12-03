@@ -5,6 +5,8 @@ Methods: resnet50 (pretrained), efficientnet_b0 (pretrained), custom (trained fr
          from these DeiT weights, so ast vs. deit isolates the effect of AudioSet pretraining. Both use
          non-overlapping 16x16 patches on the stored-size input (time padded to whole patches).
 Data types (3): mel, linear, pitch  (224x224 images from features/cache/<type>.npy).
+                pitch3 (added 3 Dec): the pitch image over 3 octaves around the tonic, one octave per channel
+                (N, 3, 160, 30); the CNNs take the 3 channels directly (no channel replication).
 Approaches (2): sup   = all training labels.
                 semi  = only --label-frac of the training RECORDINGS keep labels, the rest is
                         unlabeled; FixMatch-style pseudo-labelling (confident weak-view
@@ -35,11 +37,11 @@ CACHE = Path("features/cache")
 
 # ---------------------------------------------------------------- models
 class CustomCNN(nn.Module):
-    """Small VGG-style CNN trained from scratch (~2.4M parameters), 1-channel input."""
+    """Small VGG-style CNN trained from scratch (~2.4M parameters), 1-channel input (3 for pitch3)."""
 
-    def __init__(self, n_cls, widths=(32, 64, 128, 256, 256)):
+    def __init__(self, n_cls, widths=(32, 64, 128, 256, 256), in_ch=1):
         super().__init__()
-        layers, c = [], 1
+        layers, c = [], in_ch
         for w in widths:
             layers += [nn.Conv2d(c, w, 3, padding=1, bias=False), nn.BatchNorm2d(w), nn.ReLU(True),
                        nn.Conv2d(w, w, 3, padding=1, bias=False), nn.BatchNorm2d(w), nn.ReLU(True),
@@ -94,8 +96,10 @@ class Net(nn.Module):
     in_hw: stored input size, needed by the ViTs (position embeddings depend on it).
     in_stats: (mean, std) of the training inputs in [0,1]; AST normalises to mean 0, std 0.5 as in its pretraining."""
 
-    def __init__(self, name, n_cls, pretrained, img_size, in_hw=None, in_stats=None):
+    def __init__(self, name, n_cls, pretrained, img_size, in_hw=None, in_stats=None, in_ch=1):
         super().__init__()
+        if in_ch != 1 and name in VIT:
+            raise ValueError("multi-channel input (pitch3) is only set up for the CNNs")
         self.name, self.img_size = name, img_size
         self.imagenet = name not in ("custom", "ast")
         self.vit = name in VIT
@@ -119,7 +123,7 @@ class Net(nn.Module):
             m = torchvision.models.efficientnet_b0(weights="IMAGENET1K_V1" if pretrained else None)
             m.classifier[1] = nn.Linear(m.classifier[1].in_features, n_cls)
         elif name == "custom":
-            m = CustomCNN(n_cls)
+            m = CustomCNN(n_cls, in_ch=in_ch)
         else:
             raise ValueError(name)
         self.net = m
@@ -144,7 +148,7 @@ def roll_time(x):
     B, _, H, W = x.shape
     shift = torch.randint(0, W, (B,), device=x.device)
     idx = (torch.arange(W, device=x.device)[None] + shift[:, None]) % W
-    return x.gather(3, idx[:, None, None, :].expand(-1, 1, H, -1))
+    return x.gather(3, idx[:, None, None, :].expand(-1, x.shape[1], H, -1))
 
 
 def spec_mask(x, n_f=2, max_f=None, n_t=2, max_t=None):
@@ -197,7 +201,8 @@ def pick_labeled(tr, y, rec, frac, seed):
 
 
 def batch(X, idx, dev):
-    x = X[idx].to(dev, non_blocking=True).float().unsqueeze(1)
+    x = X[idx].to(dev, non_blocking=True).float()
+    x = x.unsqueeze(1) if x.dim() == 3 else x          # (B,H,W) -> (B,1,H,W); pitch3 is already (B,3,H,W)
     return x / 255.0 if X.dtype == torch.uint8 else x
 
 
@@ -260,7 +265,7 @@ def evaluate(model, X, y, idx, dev, bs=128):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom", *VIT])
-    ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch"])
+    ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch", "pitch3"])
     ap.add_argument("--approach", required=True, choices=["sup", "sup20", *SEMI],
                     help="sup = all labels; sup20 = only the --label-frac labelled part (baseline for semi); "
                          "semi = labelled part + pseudo-labels on the rest, per segment; "
@@ -303,7 +308,8 @@ def main():
     n_cls = int(y.max()) + 1
     pretrained = a.model != "custom" and not a.no_pretrained
     stats = input_stats(X, tr, a.seed + a.fold) if a.model == "ast" else None  # training folds only
-    model = Net(a.model, n_cls, pretrained, a.img_size, in_hw=tuple(X.shape[1:]), in_stats=stats)
+    model = Net(a.model, n_cls, pretrained, a.img_size, in_hw=tuple(X.shape[-2:]), in_stats=stats,
+                in_ch=1 if X.dim() == 3 else X.shape[1])
     model = model.to(dev).to(memory_format=torch.channels_last)
     lr = a.lr or (1e-3 if a.model == "custom" else 5e-5 if a.model in VIT else 3e-4)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)

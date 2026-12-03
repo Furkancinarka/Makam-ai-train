@@ -20,7 +20,10 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Saving results permanently from Kaggle | done: the notebook writes `results_log.csv` and `summary.csv`, prints both in the log, and keeps them in the version's output; copy in `results/session3_kaggle.csv` |
 | Results per whole recording | **done** for all 90 runs (finding 12, `results/per_recording.csv`) |
 | Semi-supervised on pitch: 2 methods × 3 models × 5 folds = 30 runs | **done** (fourth session, 3 Dec, 3.7 hours on two T4 GPUs): no gain over 20% labels alone (finding 13, `results/session4_kaggle.csv`) |
-| Robustness analysis, prototype app | later |
+| Prototype app: upload or record a recording, get the 3 most likely makams | **first version** (3 Dec, `app/`, runs locally; see *How to run*, step 5) |
+| App: tonic for audio that does not end on the karar | **done** (4 Dec): found by matching makam templates; clips cut mid-piece right about twice as often (*Next steps*, item 10) |
+| 3-octave pitch input (`pitch3`), against the confusion of close makams | set up (3 Dec), to be run on Kaggle (*Next steps*, item 9) |
+| Robustness analysis | later |
 
 ## Current outlook
 
@@ -115,6 +118,9 @@ is settled).
   pseudo-label: the average of the model's guesses over all its segments (they share one makam), used only when that
   average is at least 90% sure. Renewed every epoch. Being tested on pitch (see *Next steps*, item 7).
   *After the run (3 Dec):* no gain over `sup20` on pitch (finding 13).
+- **3-octave pitch (`pitch3`, added 3 Dec):** the pitch image keeps the octave instead of folding every note into
+  one octave above the tonic: one octave per image channel (below the tonic, first and second octave above), same
+  size, 3 × 160 × 30. Summed over the channels it is the `pitch` image. See *Next steps*, item 9.
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
   (for later analysis by recording type). `summary.csv` collects all runs; copies are kept in `results/`.
@@ -531,6 +537,47 @@ So with this data, self-training on the model's own guesses does not replace lab
    by how many recordings pass the bar, so that a few early ones cannot dominate an epoch; or label fewer
    recordings but only the most certain ones per makam. Any new variant gets its own approach name, so the 30 runs
    of finding 13 stay comparable. Otherwise finding 13 is reported as a negative result.
+9. **3-octave pitch input** (added 3 Dec, set up, to be run on Kaggle). The models confuse makams that share most
+   of their notes (finding 12). On held-out recordings (EfficientNet-B0, pitch, all labels, 5 folds):
+   - the first guess is right for only 51% of muhayyer and 57% of neva recordings, which are mostly taken for
+     hüseyni and beyati;
+   - it is right for 71–75% of hüseyni, uşşak and beyati;
+   - nihavent and buselik are taken for each other in 5–8% of cases;
+   - the right makam is in the top 3 for 82–93% of all of them.
+
+   **Why the octave might help.** The `pitch` image folds every note into one octave above the tonic, so the
+   register is lost; muhayyer and neva, for example, move higher than hüseyni and beyati. `pitch3` keeps it, one
+   octave per channel. The exported images show the expected difference: muhayyer and neva put more of their
+   melody in the upper octave (17–18%) than hüseyni and beyati (14%), and nihavent puts more below the tonic than
+   buselik (22% vs. 17%).
+
+   **The run:** 3 models × all labels / 20% labels × 5 folds = 30 runs, same settings as the grid, compared with
+   `pitch`.
+
+   **Checked so far:** the 30 runs ran on a small fake dataset. The old 1-channel runs go through unchanged code,
+   and the old models still give the same predictions. The outcome is still open: for kNN, the 3-octave
+   whole-segment histogram was not better than the one-octave one (finding 1).
+10. **Tonic for audio that does not end on the karar** (added 3 Dec, found while testing the prototype app). The
+   tonic is taken from the last ~4 seconds of the audio. Tested on 60-second clips cut from held-out recordings:
+   - for clips cut from the start or the middle, the tonic was right only 18–30% of the time;
+   - accuracy then fell to 30–33%; with the right tonic it would have been 68–75%;
+   - whole recordings and clips that end on the karar are not affected;
+   - a first try, picking the tonic candidate the model is most sure about, did not help (31–55%).
+
+   Details: `app/README.md` and `results/app_clip_test.csv`.
+
+   *Done in the app, 4 Dec.* The app now finds the tonic by matching the clip's pitch-class distribution against
+   the 20 makam templates at every possible tonic, keeps the 12 best and averages the models' answers over them. It
+   keeps the tonic from the end only when that one matches the templates almost as well as the best. Settings were
+   chosen on test fold 1 and checked on fold 0. Accuracy per recording, from the stored pitch:
+   - recordings without their first and last segment: 35% → 69% (fold 0) and 33% → 75% (fold 1); with the
+     recording's own tonic it would be 78–79%;
+   - whole recordings: 80% → 78% (fold 0) and 82% → 82% (fold 1).
+
+   Through the app from the original mp3s, 60-second clips from the start or middle are right 58–65% of the time
+   instead of 28–33%, and the right makam is in the top 3 for 77–86%. The trained models are unchanged; this is only
+   how the app finds the tonic. Details: `app/README.md`, `results/app_tonic_search.csv`,
+   `results/app_tonic_clips.csv`.
 
 ## How to run
 
@@ -570,6 +617,11 @@ Version → Save & Run All*, so that `/kaggle/working` is kept as the version's 
 Denli's version from `denli-vit`: CNN training is unchanged, but it also saves the class probabilities
 (`test_prob.npy`) for per-recording results.
 
+*3-octave pitch (added 3 Dec):* `python src/export_features.py --stage pitch3 --out kaggle_dataset_v2` writes
+`pitch3.npy` (265 MB) from the stored CREPE output in a few minutes, without running CREPE again. Add it to the
+`bitirme2` dataset on Kaggle (*New Version*, keep the other files). The notebook's `pitch3` cell then runs the 30
+runs; the semi-supervised cell is switched off.
+
 **3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
 
 *Semi-supervised on pitch (added 3 Dec):* the notebook's semi-supervised cell now runs `semirec` and `semi` on
@@ -590,6 +642,12 @@ It writes `results/per_recording.csv` (one row per run: segment and recording ac
 recall) and `results/per_recording_predictions.csv` (one row per run and test recording). Runs in `archive/` are
 skipped. From now on the notebook's last cell also runs it and prints `per_recording.csv` in the log.
 
+**5. Prototype app (added 3 Dec).** `python app/server.py`, then open <http://localhost:8000>: upload a recording
+or record one with the microphone, and the page shows the 3 most likely makams with their confidence. It prepares
+the audio exactly like the training data (it imports `kod/makam_veri.py`) and averages the five EfficientNet-B0
+pitch models. It needs the trained weights in `runs_session3/runs/` (not in git). On 60 test recordings it gave
+the same accuracy as the Kaggle runs. Details, checks and limits: [`app/README.md`](app/README.md).
+
 ## Repository layout
 
 ```
@@ -600,6 +658,7 @@ src/run_grid.py             runs the grid, with a time limit and resume
 src/sync_notebook.py        copies train_cnn.py, run_grid.py and per_recording.py into the Kaggle notebook
 src/per_recording.py        results per whole recording (vote over its segments), from saved predictions
 src/make_figures.py         README figures from results/
+app/                        prototype web app: predict.py (audio -> top 3 makams), server.py, index.html
 notebooks/kaggle_cnn.ipynb  the Kaggle notebook
 results/                    result tables and training logs copied from Kaggle
 docs/figures/               the figures in this README

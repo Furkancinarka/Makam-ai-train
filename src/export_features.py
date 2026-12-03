@@ -11,6 +11,8 @@ Output (N = number of segments, same order as segmentler.csv):
     linear.npy     (N, 512, 375)  uint8   log-STFT 0-4 kHz, freq pooled x2 (7.8 Hz/bin), time x4
     pitch.npy      (N, 160, 30)   uint8   tonic-aligned pitch-class histogram per 1 s window
                                           (perde_zaman), scaled per segment to 0..255
+    pitch3.npy     (N, 3, 160, 30) uint8  (added 3 Dec, --stage pitch3) the same, but over 3 octaves around the
+                                          tonic, one octave per channel (below / first above / second above)
     pcd.npy        (N, 160) float32       whole-segment pitch-class distribution (sums to 1)
     pd.npy         (N, 480) float32       whole-segment 3-octave pitch distribution (sums to 1)
     labels.npy     (N,)  int64            class index (sorted makam names), makams.txt
@@ -90,15 +92,53 @@ def export_pitch(s, out):
     print(f"pitch done | no tonic found: {(~np.isfinite(tonik)).sum()}")
 
 
+def _pitch3(arg):
+    """One segment -> (3, 160, 30): per 1 s window the 3-octave pitch distribution (PD, -1200..2400 cents from the
+    tonic, 7.5-cent bins), split into octaves as channels: below the tonic, first and second octave above."""
+    f0, g, t = arg
+    out = np.zeros((3, 160, 30), np.float32)
+    if not np.isfinite(t):
+        return out
+    n = int(1.0 * mv.SR / mv.CREPE["hop"])
+    for j, i in enumerate(range(0, len(f0) - n + 1, n)):
+        if j == 30:
+            break
+        out[:, :, j] = mv.perde_histogramlari(f0[i:i + n], g[i:i + n], t)[1].reshape(3, 160)
+    return out
+
+
+def export_pitch3(s, out, workers):
+    """pitch3.npy (N, 3, 160, 30) uint8: like pitch.npy, but the octave is kept (as 3 channels). Channel 1 is the
+    octave of pitch.npy; summing the channels gives back (about) the one-octave image. Scaled per segment to 0..255
+    over all 3 channels together, so the channels keep their relative weight."""
+    N = len(s)
+    ids, f0, g = mv.f0_yukle()
+    po = np.load(mv.VERI / "perde_ozet.npz", allow_pickle=True)
+    assert (ids == s.segment_id.to_numpy()).all() and (po["segment_id"].astype(str) == ids.astype(str)).all()
+    tonik = po["tonik_hz"]
+    pt = np.lib.format.open_memmap(out / "pitch3.npy", "w+", np.uint8, (N, 3, 160, 30))
+    with ProcessPoolExecutor(workers) as ex:
+        for i, z in enumerate(ex.map(_pitch3, zip(f0, g, tonik), chunksize=32)):
+            pt[i] = np.round(z / max(float(z.max()), 1e-9) * 255).astype(np.uint8)
+            if (i + 1) % 2000 == 0 or i + 1 == N:
+                print(f"  pitch3 {i + 1}/{N}", flush=True)
+    pt.flush()
+    print(f"pitch3 done | no tonic found: {(~np.isfinite(tonik)).sum()}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="kaggle_dataset_v2")
     ap.add_argument("--workers", type=int, default=mv.ISCI)
-    ap.add_argument("--stage", choices=["spectro", "pitch", "all"], default="all",
-                    help="spectro = mel/linear (no pitch needed); pitch = needs f0/ and perde_ozet.npz")
+    ap.add_argument("--stage", choices=["spectro", "pitch", "pitch3", "all"], default="all",
+                    help="spectro = mel/linear (no pitch needed); pitch = needs f0/ and perde_ozet.npz; "
+                         "pitch3 = only the 3-octave pitch images (added 3 Dec, not part of 'all')")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     s = pd.read_csv(mv.VERI / "segmentler.csv")
+    if a.stage == "pitch3":
+        export_pitch3(s, out, a.workers)
+        return print("done ->", out / "pitch3.npy")
     export_common(s, out)
     if a.stage in ("spectro", "all"):
         export_spectro(s, out, a.workers)
