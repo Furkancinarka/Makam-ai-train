@@ -159,6 +159,72 @@ numbers in brackets point to the detailed findings. Macro F1; chance with 20 mak
 **Not known yet:** whether `semirec` beats the 20% baseline on pitch, and how well the models do on recordings from
 other sources. All results are on recordings the models never saw during training, but from the same collection.
 
+## Notes for Muhammed Denli (3 December 2026)
+
+What has been done on the CNN side since your analysis of the remaining work, and what you need for the ViT
+comparison and the prototype.
+
+**1. Results per recording are done for all CNN runs.** No need to do them again for the CNNs: all 90 runs of the
+grid are scored per whole recording (finding 12, `results/per_recording.csv`, one row per run, and
+`results/per_recording_predictions.csv`, one row per run and test recording). Both the soft vote (average class
+probability) and the majority vote are there.
+
+**2. Getting comparable numbers for the ViTs.** `train_cnn.py` on `denli-vit` writes the same files per run
+(`test_idx.npy`, `test_pred.npy`, `test_prob.npy`, `result.json`), so `src/per_recording.py` works on the ViT runs
+without changes. Give it the run folders or the notebook's `results.zip`, and use your own output folder so the CNN
+files in `results/` are not overwritten:
+
+```
+python src/per_recording.py --runs path/to/vit/results.zip --data-dir kaggle_dataset_v2 --out results_vit
+```
+
+So that CNN and ViT numbers can be put in one table, the CNN runs used:
+- the same `folds.csv` (5 folds, grouped by recording) and the same 20% labelled recordings (`pick_labeled`, seed
+  0 + fold);
+- 15 epochs, batch 32, AdamW with OneCycle, and the score **after the last epoch** (the test fold is never used to
+  pick an epoch);
+- macro F1 per 30-second segment and per recording (soft vote) as the main measures, plus accuracy, macro precision
+  and macro recall;
+- input sizes: mel 128 × 375 and linear 512 × 375 at their stored size, pitch resized to 224 × 224.
+
+The CNN numbers to compare against: finding 10 (per segment) and finding 12 (per recording).
+
+**3. The trained CNN models.** Every run saved its weights as `model.pt`. They are not in git (about 2 GB for all
+90): they are in the output of the third Kaggle session (`runs/<run name>/model.pt`), and Furkan has a copy of that
+output. For the prototype, the pitch models trained with all labels are the useful ones:
+`efficientnet_b0_pitch_sup_fold0…4` (15.7 MB each) or `resnet18_pitch_sup_fold0…4` (42.7 MB each); both reach 0.80
+macro F1 per recording. Loading one:
+
+```python
+import sys, numpy as np, torch
+sys.path.insert(0, "src")
+from train_cnn import Net, batch
+X = torch.from_numpy(np.load("kaggle_dataset_v2/pitch.npy"))           # uint8, (segments, 160, 30)
+net = Net("efficientnet_b0", 20, pretrained=False, img_size=224, in_hw=tuple(X.shape[1:]))
+net.load_state_dict(torch.load("runs/efficientnet_b0_pitch_sup_fold0/model.pt", map_location="cpu", weights_only=True))
+net.eval()
+with torch.no_grad():
+    prob = torch.softmax(net(batch(X, np.arange(8), "cpu")), 1)       # class order: makams.txt
+```
+
+`Net` does the resizing and normalisation itself. Checked on 3 Dec: the fold-0 models of all three CNNs load and,
+run on a CPU, give the same prediction as on Kaggle for 98.5–99.8% of the fold-0 test segments (accuracy within
+0.13 points; Kaggle computed in half precision). About 15 ms per segment on a CPU, so the model is not the slow part
+of an app; the CREPE pitch extraction and tonic detection are. An app has to prepare the audio exactly like
+`kod/makam_veri.py` (16 kHz, 30-second segments, CREPE pitch, tonic-aligned 160 × 30 image).
+
+**4. Your earlier points.**
+- *Checking the old mel runs by their confusion-matrix sums* is no longer needed: the third session retrained all
+  90 grid runs with the same code in one session, so no result from older sessions is used for the 5-fold numbers.
+- *Furkan's results after 24 November:* the complete 5-fold grid (findings 10–11) and the results per recording
+  (finding 12). The fold 0–1 numbers reported on 23 Nov held: every 5-fold mean is within 3 points of them.
+- *Semi-supervised as method work:* a new method that gives one pseudo-label per unlabelled recording (`semirec`)
+  is running on pitch now (3 models × 5 folds, together with the per-segment `semi` for comparison). Preliminary,
+  folds 0–1 only (5 of 15 `semirec` runs): `semirec` is above the 20%-label baseline in all 5 cases, by 1.7 points
+  on average (0.1 to 2.3), while `semi` gains 0.5 on average. The full result goes into the findings when the run
+  is finished.
+- *Mixup and the pitch window test* are not done yet (*Next steps*, items 4 and 5).
+
 ## Findings so far
 
 **1. Measuring pitch from the tonic matters most.** With a simple classifier (kNN), the tonic-aligned pitch
