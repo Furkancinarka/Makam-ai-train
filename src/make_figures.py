@@ -221,6 +221,66 @@ def fig_inputs(s, folds=(0, 1), name="inputs_compared.png",
     save(fig, name)
 
 
+def fig_per_recording(r):
+    """5 folds: macro F1 per whole recording (soft vote, bar) vs. per 30-second segment (dash)."""
+    inputs, models = ["mel", "linear", "pitch"], ["custom", "resnet18", "efficientnet_b0"]
+    in_name = {"mel": "Mel", "linear": "Linear", "pitch": "Pitch"}
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), sharey=True)
+    for ax, ap, title in zip(axes, ["sup", "sup20"], ["All labels", "20% of the labels"]):
+        for i, d in enumerate(inputs):
+            for j, m in enumerate(models):
+                g = r[(r.data == d) & (r.model == m) & (r.approach == ap)]
+                x = i + (j - 1) * 0.26
+                rec, seg = g.rec_soft_macro_f1.mean(), g.seg_macro_f1.mean()
+                ax.bar(x, rec, width=0.24, color=MODEL_COLOR[m], label=MODEL_NAME[m] if i == 0 else None)
+                ax.plot([x - 0.1, x + 0.1], [seg, seg], color=INK, lw=2, solid_capstyle="butt",
+                        label="Per 30-second segment" if (i == 0 and j == 0) else None)
+                ax.text(x, rec + 0.015, f"{rec:.2f}", ha="center", color=INK2, fontsize=8)
+        ax.set_xticks(range(len(inputs)), [in_name[d] for d in inputs])
+        ax.grid(axis="x", visible=False)
+        ax.set_title(title)
+    axes[0].set_ylabel("Macro F1 per recording (mean of 5 folds)")
+    axes[0].set_ylim(0, 0.9)
+    axes[1].legend(loc="upper left", fontsize=8.5)
+    fig.suptitle("Per whole recording: with all labels 7–15 points above the per-segment score (black dash)",
+                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.tight_layout()
+    save(fig, "per_recording.png")
+
+
+def fig_confusion_recordings(pr, run_prefix="resnet18_pitch_sup_fold"):
+    """Confusion matrix per recording (soft vote), all 5 test folds together, rows = true makam, in %."""
+    from matplotlib.colors import LinearSegmentedColormap
+    b = pr[pr.name.str.startswith(run_prefix)]
+    names = sorted(b.true.unique())
+    cm = pd.crosstab(b.true, b.pred_soft).reindex(index=names, columns=names, fill_value=0).to_numpy()
+    pct = cm / cm.sum(1, keepdims=True) * 100
+    # one-hue sequential ramp (reference palette, blue), 0 % = the chart surface
+    cmap = LinearSegmentedColormap.from_list("seq", [SURFACE, "#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"])
+    fig, ax = plt.subplots(figsize=(8.6, 7.6))
+    im = ax.imshow(pct, cmap=cmap, vmin=0, vmax=100)
+    for i in range(len(names)):
+        for j in range(len(names)):
+            v = pct[i, j]
+            if i == j or v >= 8:      # selective labels: the diagonal and the larger confusions only
+                ax.text(j, i, f"{v:.0f}", ha="center", va="center", fontsize=7.5,
+                        color="white" if v >= 55 else INK)
+    ax.set_xticks(range(len(names)), names, rotation=60, ha="right", fontsize=8.5)
+    ax.set_yticks(range(len(names)), names, fontsize=8.5)
+    ax.set_xlabel("Predicted makam")
+    ax.set_ylabel("True makam")
+    ax.grid(False)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+    cb.set_label("% of the true makam's recordings", color=INK2)
+    cb.outline.set_visible(False)
+    acc = np.trace(cm) / cm.sum()
+    ax.set_title(f"ResNet-18 on pitch, per recording, all 5 test folds ({cm.sum()} recordings, "
+                 f"accuracy {acc:.2f})")
+    save(fig, "confusion_recordings_pitch.png")
+
+
 if __name__ == "__main__":
     s1 = pd.read_csv(RES / "session1_kaggle.csv")
     s2 = pd.read_csv(RES / "session2_kaggle.csv")
@@ -236,3 +296,6 @@ if __name__ == "__main__":
     fig_inputs(s3, folds=(0, 1, 2, 3, 4), name="grid_5fold.png",
                heading="All 5 folds: pitch is the best input; the from-scratch CNN wins only on mel")
     fig_baselines_5fold(s3)
+    if (RES / "per_recording.csv").exists():
+        fig_per_recording(pd.read_csv(RES / "per_recording.csv"))
+        fig_confusion_recordings(pd.read_csv(RES / "per_recording_predictions.csv"))

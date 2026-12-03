@@ -7,7 +7,7 @@ advisor Dr. Ahmet Elbir.
 This branch (`furkan`) holds the **CNN half** of the experiments. The ViT half is done separately.
 Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `test` branch).
 
-## Status (3 December 2026, CNN grid complete)
+## Status (3 December 2026, CNN grid complete, results per recording)
 
 | Step | State |
 |---|---|
@@ -18,29 +18,31 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Semi-supervised: fixed method, checked on fold 0 | slightly better than its baseline for the custom CNN only; not in the grid |
 | CNN grid on Kaggle: 3 models × 3 inputs × (all labels, 20% labels) × 5 folds = 90 runs | **done** (third session, 2–3 Dec, all 90 runs in one go, 10.3 hours on two T4 GPUs) |
 | Saving results permanently from Kaggle | done: the notebook writes `results_log.csv` and `summary.csv`, prints both in the log, and keeps them in the version's output; copy in `results/session3_kaggle.csv` |
-| Per-recording results | next; every run now keeps its class probabilities per segment (`test_prob.npy`) |
+| Results per whole recording | **done** for all 90 runs (finding 12, `results/per_recording.csv`) |
 | Robustness analysis, prototype app | later |
 
 ## Current outlook
 
-![Mel, linear and pitch compared, all 5 folds](docs/figures/grid_5fold.png)
+![Per recording vs. per segment](docs/figures/per_recording.png)
 
-![CNNs vs. simple baselines, all 5 folds](docs/figures/baselines_vs_cnn_5fold.png)
+![Confusion matrix per recording, ResNet-18 on pitch](docs/figures/confusion_recordings_pitch.png)
 
 In short, with all 5 folds of the grid finished:
 
-- **Pitch is the best input, for every model.** ResNet-18 reaches 0.66 macro F1 per 30-second segment (accuracy
-  0.66), EfficientNet-B0 0.65, the custom CNN 0.61. The best simple baseline (kNN on the pitch histogram) reaches
-  0.50. Chance with 20 makams is 0.05.
-- **Which model wins depends on the input,** on every fold: the custom CNN trained from scratch is best on mel (0.56
-  vs. 0.43 and 0.40); ResNet-18 is best on linear (0.55) and pitch (0.66).
-- **Pitch suffers least from having fewer labels.** With 20% of the labels it still reaches 0.52 (ResNet-18); mel
-  and linear fall to 0.17–0.29.
-- **The fold 0–1 picture holds.** Every 5-fold mean is within 3 points of the fold 0–1 number reported on 23 Nov,
-  and the folds of one setting differ by only about 1–2 points (standard deviation 0.01–0.02).
-- **Semi-supervised learning has not paid off yet** (+2 points for the custom CNN on mel, fold 0 only).
-- **Still open:** results per whole recording, which should be clearly higher; a semi-supervised method that beats
-  the 20% baseline (pitch is the place to try); how well the models do on recordings from other sources.
+- **Per whole recording, the best models name the right makam for 4 out of 5 recordings:** macro F1 0.80
+  (accuracy 0.80) for ResNet-18 and EfficientNet-B0 on pitch, against 0.68 for the best simple baseline (kNN on the
+  tonic-aligned pitch histogram, per recording). Per 30-second segment the same models reach 0.66 and 0.65.
+- **Pitch is the best input, for every model**, per segment and per recording. Chance with 20 makams is 0.05.
+- **Which model wins depends on the input:** the custom CNN trained from scratch is best on mel (0.69 per
+  recording); ResNet-18 is best on linear (0.64); on pitch ResNet-18 and EfficientNet-B0 are tied per recording.
+- **The mistakes are musically close makams:** beyati and uşşak, suzinak and hicazkar, mahur and rast, neva and
+  muhayyer with beyati. Neva and muhayyer are recognised least often (57% and 60% of their recordings), saba most
+  often (97%).
+- **The model knows when it is unsure:** when its average confidence is above 0.9, it is right 99% of the time;
+  below 0.3, only 23%. A prototype can show "unsure" instead of a wrong answer.
+- **Pitch suffers least from having fewer labels:** with 20% of the labels, 0.66 per recording (ResNet-18).
+- **Still open:** a semi-supervised method that beats the 20% baseline (pitch is the place to try), and how well the
+  models do on recordings from other sources.
 
 All numbers are on recordings the model never saw during training, but from the same collection. How well this
 carries over to recordings from other sources is not tested yet.
@@ -275,11 +277,60 @@ superseded by the 5-fold table above. No conclusion changes:
 48% on linear and 44% on mel (fold 0–1 numbers: 78%, 46%, 38%). The mel number rose because ResNet-18 with 20%
 labels on mel averages 0.19 over 5 folds instead of 0.16 on folds 0–1. The conclusion (pitch holds up best) stands.
 
+**12. Results per whole recording** (added 3 Dec, from the saved predictions of all 90 runs, no retraining).
+
+![Per recording vs. per segment](docs/figures/per_recording.png)
+
+A recording has one makam, but the models judge it in 30-second segments (about 7 per recording). Combining the
+segments into one answer per recording: the class probabilities of all segments are averaged and the most likely
+makam is taken (*soft vote*). Macro F1 per recording, mean ± standard deviation over the 5 folds (about 540 test
+recordings per fold):
+
+| Model | Mel | Linear | Pitch |
+|---|---|---|---|
+| **All labels** | | | |
+| Custom CNN (from scratch) | **0.690 ± 0.027** | 0.522 ± 0.025 | 0.752 ± 0.019 |
+| ResNet-18 (pretrained) | 0.507 ± 0.021 | **0.636 ± 0.026** | **0.800 ± 0.010** |
+| EfficientNet-B0 (pretrained) | 0.479 ± 0.030 | 0.510 ± 0.038 | 0.799 ± 0.011 |
+| **20% of the labels** | | | |
+| Custom CNN (from scratch) | **0.333 ± 0.037** | 0.231 ± 0.015 | 0.576 ± 0.017 |
+| ResNet-18 (pretrained) | 0.199 ± 0.021 | **0.292 ± 0.013** | **0.657 ± 0.019** |
+| EfficientNet-B0 (pretrained) | 0.184 ± 0.009 | 0.210 ± 0.019 | 0.652 ± 0.019 |
+
+- **Per recording is 7–15 points higher than per segment** with all labels; the gain is largest on pitch (14–15
+  points). Accuracy per recording is within about 1 point of macro F1 (ResNet-18 on pitch: 0.803).
+- **The CNNs are well above the simple baseline per recording too:** 0.80 on pitch against 0.68 for kNN on the
+  tonic-aligned pitch histogram (finding 1). With only 20% of the labels, pitch still reaches 0.66 per recording.
+- **On pitch, ResNet-18 and EfficientNet-B0 are tied per recording** (0.800 vs. 0.799; ResNet-18 is ahead on only 2
+  of 5 folds). Per segment ResNet-18 was ahead on every fold by about 1 point (finding 10); that small lead does not
+  survive the vote. The custom CNN still beats both pretrained models on mel in all 5 folds.
+- **Soft vote vs. majority vote** (the makam predicted for most segments): nearly the same; the soft vote is ahead in
+  64 of 90 runs, by 0.4 points on average.
+
+![Confusion matrix per recording, ResNet-18 on pitch](docs/figures/confusion_recordings_pitch.png)
+
+ResNet-18 on pitch, all 5 test folds together (2,705 recordings, each tested once):
+
+- **The confusions are between makams that are close in music theory.** The largest: beyati taken for uşşak (13% of
+  beyati recordings) and the reverse (12%), suzinak for hicazkar (14%), rast for mahur (12%) and mahur for rast (9%),
+  ferahnak for segah (13%), neva for beyati (11%), and muhayyer for beyati and for hüseyni (10% each). Such pairs share most of their
+  notes and often the tonic; they differ mainly in how the melody moves (*seyir*), which a pitch input of 30
+  one-second windows only partly shows.
+- Per makam (F1): saba 0.97 is recognised best; neva 0.65, muhayyer 0.67 and beyati 0.69 worst.
+- **Confidence is meaningful.** The average probability of the chosen makam says how likely the answer is right:
+  above 0.9 (24% of the recordings) it is right 99% of the time, 0.7–0.9: 94%, 0.5–0.7: 80%, 0.3–0.5: 54%, below
+  0.3: 23%. A prototype can answer "unsure" for low-confidence recordings.
+- Recordings with only 1–3 segments (106 recordings) are right 71% of the time, longer ones about 80%.
+
+Numbers: `results/per_recording.csv` (one row per run) and `results/per_recording_predictions.csv` (one row per run
+and test recording), made by `src/per_recording.py` from the third session's `results.zip`.
+
 ## Next steps
 
 1. **Finish the grid** (all models × mel, linear, pitch × all labels / 20% labels × 5 folds) on Kaggle.
    *Done on 3 December (finding 10).*
 2. **Results per recording** (vote over a recording's segments), from the saved predictions, no retraining.
+   *Done on 3 December (finding 12).*
 3. **Semi-supervised, next try:** vote the pseudo-label over all segments of an unlabelled recording (they share
    one makam, and knowing which segments belong together is not a label), and/or raise the labelled share. Then run
    it for all folds, at least for the custom CNN.
@@ -576,6 +627,44 @@ In short, after folds 0 and 1 of the grid:
 - **Semi-supervised learning has not paid off yet:** +2 points for the custom CNN on mel, nothing for ResNet-18.
 - **Still open:** folds 2–4 (folds 0 and 1 agree within 5 points, so the averages should not move much), results
   per whole recording, which should be clearly higher, and how well the models do on recordings from other sources.
+
+All numbers are on recordings the model never saw during training, but from the same collection. How well this
+carries over to recordings from other sources is not tested yet.
+
+### Status on 3 December 2026, grid complete, before the results per recording
+
+| Step | State |
+|---|---|
+| Audio converted to 16 kHz FLAC, cut into segments, 5 folds | done |
+| Mel, linear and pitch (CREPE) exported for Kaggle | done |
+| Linear size test (224 × 224 vs. stored size) | done: stored size wins |
+| Semi-supervised: first method | failed (see findings), kept in `results/` for the report |
+| Semi-supervised: fixed method, checked on fold 0 | slightly better than its baseline for the custom CNN only; not in the grid |
+| CNN grid on Kaggle: 3 models × 3 inputs × (all labels, 20% labels) × 5 folds = 90 runs | **done** (third session, 2–3 Dec, all 90 runs in one go, 10.3 hours on two T4 GPUs) |
+| Saving results permanently from Kaggle | done: the notebook writes `results_log.csv` and `summary.csv`, prints both in the log, and keeps them in the version's output; copy in `results/session3_kaggle.csv` |
+| Per-recording results | next; every run now keeps its class probabilities per segment (`test_prob.npy`) |
+| Robustness analysis, prototype app | later |
+
+### Outlook as written on 3 December 2026, before the results per recording
+
+![Mel, linear and pitch compared, all 5 folds](docs/figures/grid_5fold.png)
+
+![CNNs vs. simple baselines, all 5 folds](docs/figures/baselines_vs_cnn_5fold.png)
+
+In short, with all 5 folds of the grid finished:
+
+- **Pitch is the best input, for every model.** ResNet-18 reaches 0.66 macro F1 per 30-second segment (accuracy
+  0.66), EfficientNet-B0 0.65, the custom CNN 0.61. The best simple baseline (kNN on the pitch histogram) reaches
+  0.50. Chance with 20 makams is 0.05.
+- **Which model wins depends on the input,** on every fold: the custom CNN trained from scratch is best on mel (0.56
+  vs. 0.43 and 0.40); ResNet-18 is best on linear (0.55) and pitch (0.66).
+- **Pitch suffers least from having fewer labels.** With 20% of the labels it still reaches 0.52 (ResNet-18); mel
+  and linear fall to 0.17–0.29.
+- **The fold 0–1 picture holds.** Every 5-fold mean is within 3 points of the fold 0–1 number reported on 23 Nov,
+  and the folds of one setting differ by only about 1–2 points (standard deviation 0.01–0.02).
+- **Semi-supervised learning has not paid off yet** (+2 points for the custom CNN on mel, fold 0 only).
+- **Still open:** results per whole recording, which should be clearly higher; a semi-supervised method that beats
+  the 20% baseline (pitch is the place to try); how well the models do on recordings from other sources.
 
 All numbers are on recordings the model never saw during training, but from the same collection. How well this
 carries over to recordings from other sources is not tested yet.

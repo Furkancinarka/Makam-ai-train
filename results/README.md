@@ -20,3 +20,10 @@ one session (the fold 0–1 runs of session 2 were redone, so all 90 come from t
 has accuracy, macro F1, macro precision and macro recall. Each run's folder in the version output also has the
 confusion matrix, the training history, the predictions and the class probabilities per test segment
 (`test_prob.npy`).
+
+`per_recording.csv` and `per_recording_predictions.csv` — results per whole recording for the 90 runs of the third
+session, made on 3 Dec by `src/per_recording.py` from that session's `results.zip` (the saved per-segment
+predictions and class probabilities). `per_recording.csv` has one row per run: segment-level scores (`seg_*`, the
+same as in `session3_kaggle.csv`), recording-level scores with the soft vote (`rec_soft_*`, mean class probability)
+and with the majority vote (`rec_vote_*`). `per_recording_predictions.csv` has one row per run and test recording:
+true makam, both votes, number of segments, segments right, and the soft vote's confidence.
