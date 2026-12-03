@@ -1,4 +1,4 @@
-"""Copy src/train_cnn.py and src/run_grid.py into the Kaggle notebook (its %%writefile cells).
+"""Copy src/train_cnn.py, src/run_grid.py and src/per_recording.py into the Kaggle notebook (%%writefile cells).
 
 The notebook carries its own copy of the scripts, so on Kaggle only the notebook has to be imported; the
 dataset only holds the data. Run this after changing either script:
@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 NB = Path("notebooks/kaggle_cnn.ipynb")
-SCRIPTS = ["train_cnn.py", "run_grid.py"]
+SCRIPTS = ["train_cnn.py", "run_grid.py", "per_recording.py"]
 
 
 def main():

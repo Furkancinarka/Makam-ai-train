@@ -331,6 +331,20 @@ Denli's version from `denli-vit`: CNN training is unchanged, but it also saves t
 
 **3. Figures.** `python src/make_figures.py` draws the figures in `docs/figures/` from the files in `results/`.
 
+**4. Results per recording (added 3 Dec).** `src/per_recording.py` combines the segments of each test recording
+into one answer, in two ways: the average of the segments' class probabilities (*soft vote*), and the makam
+predicted for most segments (*majority vote*). It needs no retraining, only the saved `test_idx.npy`,
+`test_prob.npy` and `test_pred.npy` of each run. Download `results.zip` from the Output tab of the Kaggle version
+and run, without unpacking:
+
+```
+python src/per_recording.py --runs path/to/results.zip --data-dir kaggle_dataset_v2 --out results
+```
+
+It writes `results/per_recording.csv` (one row per run: segment and recording accuracy, macro F1, precision and
+recall) and `results/per_recording_predictions.csv` (one row per run and test recording). Runs in `archive/` are
+skipped. From now on the notebook's last cell also runs it and prints `per_recording.csv` in the log.
+
 ## Repository layout
 
 ```
@@ -338,7 +352,8 @@ kod/makam_veri.py           data pipeline (Muhammed Denli)
 src/export_features.py      turns the pipeline output into compact arrays for Kaggle (no audio)
 src/train_cnn.py            one training run (model, input, approach, fold)
 src/run_grid.py             runs the grid, with a time limit and resume
-src/sync_notebook.py        copies train_cnn.py and run_grid.py into the Kaggle notebook
+src/sync_notebook.py        copies train_cnn.py, run_grid.py and per_recording.py into the Kaggle notebook
+src/per_recording.py        results per whole recording (vote over its segments), from saved predictions
 src/make_figures.py         README figures from results/
 notebooks/kaggle_cnn.ipynb  the Kaggle notebook
 results/                    result tables and training logs copied from Kaggle
