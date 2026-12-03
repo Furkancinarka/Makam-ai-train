@@ -27,3 +27,16 @@ predictions and class probabilities). `per_recording.csv` has one row per run: s
 same as in `session3_kaggle.csv`), recording-level scores with the soft vote (`rec_soft_*`, mean class probability)
 and with the majority vote (`rec_vote_*`). `per_recording_predictions.csv` has one row per run and test recording:
 true makam, both votes, number of segments, segments right, and the soft vote's confidence.
+
+`session4_kaggle.csv` — fourth Kaggle session (3 Dec 2026), the two semi-supervised methods on pitch, all 5 folds:
+3 models × `semi` (one self-made label per segment, threshold 0.95) / `semirec` (one self-made label per whole
+recording, threshold 0.9) × 5 folds = 30 runs, with the same 20% labelled recordings as `sup20`. This is the
+notebook's `runs/results_log.csv`, same columns as `session3_kaggle.csv`. Their results per recording were added on
+3 Dec to `per_recording.csv` (now 120 runs) and `per_recording_predictions.csv`; the 90 runs that were already there
+did not change.
+
+`session4_pseudo_labels.csv` — the self-made labels of those 30 runs, per epoch (from each run's `result.json`).
+`pseudo_mask_rate`: share of the unlabelled segments in a batch that got a self-made label (always 1 for `semirec`,
+which only trains on the recordings it picked); `pseudo_precision`: how many of those labels were right (checked
+against the true labels afterwards, never used in training); `pseudo_rec_used` / `pseudo_rec_precision` (`semirec`
+only): share of the unlabelled training recordings that got a label, and how many of those were right.

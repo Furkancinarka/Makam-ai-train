@@ -7,7 +7,7 @@ advisor Dr. Ahmet Elbir.
 This branch (`furkan`) holds the **CNN half** of the experiments. The ViT half is done separately.
 Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `test` branch).
 
-## Status (3 December 2026, CNN grid complete, results per recording)
+## Status (3 December 2026, CNN grid, results per recording and semi-supervised on pitch done)
 
 | Step | State |
 |---|---|
@@ -19,15 +19,16 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | CNN grid on Kaggle: 3 models × 3 inputs × (all labels, 20% labels) × 5 folds = 90 runs | **done** (third session, 2–3 Dec, all 90 runs in one go, 10.3 hours on two T4 GPUs) |
 | Saving results permanently from Kaggle | done: the notebook writes `results_log.csv` and `summary.csv`, prints both in the log, and keeps them in the version's output; copy in `results/session3_kaggle.csv` |
 | Results per whole recording | **done** for all 90 runs (finding 12, `results/per_recording.csv`) |
+| Semi-supervised on pitch: 2 methods × 3 models × 5 folds = 30 runs | **done** (fourth session, 3 Dec, 3.7 hours on two T4 GPUs): no gain over 20% labels alone (finding 13, `results/session4_kaggle.csv`) |
 | Robustness analysis, prototype app | later |
 
 ## Current outlook
 
 ![Per recording vs. per segment](docs/figures/per_recording.png)
 
-![Confusion matrix per recording, ResNet-18 on pitch](docs/figures/confusion_recordings_pitch.png)
+![Semi-supervised on pitch vs. 20% labels, all 5 folds](docs/figures/semi_pitch_5fold.png)
 
-In short, with all 5 folds of the grid finished:
+In short, with all 5 folds of the grid and of the semi-supervised runs on pitch finished:
 
 - **Per whole recording, the best models name the right makam for 4 out of 5 recordings:** macro F1 0.80
   (accuracy 0.80) for ResNet-18 and EfficientNet-B0 on pitch, against 0.68 for the best simple baseline (kNN on the
@@ -35,14 +36,14 @@ In short, with all 5 folds of the grid finished:
 - **Pitch is the best input, for every model**, per segment and per recording. Chance with 20 makams is 0.05.
 - **Which model wins depends on the input:** the custom CNN trained from scratch is best on mel (0.69 per
   recording); ResNet-18 is best on linear (0.64); on pitch ResNet-18 and EfficientNet-B0 are tied per recording.
-- **The mistakes are musically close makams:** beyati and uşşak, suzinak and hicazkar, mahur and rast, neva and
-  muhayyer with beyati. Neva and muhayyer are recognised least often (57% and 60% of their recordings), saba most
-  often (97%).
-- **The model knows when it is unsure:** when its average confidence is above 0.9, it is right 99% of the time;
-  below 0.3, only 23%. A prototype can show "unsure" instead of a wrong answer.
+- **The mistakes are musically close makams** (beyati and uşşak, suzinak and hicazkar, mahur and rast), and **the
+  model knows when it is unsure:** above 0.9 average confidence it is right 99% of the time, below 0.3 only 23%.
 - **Pitch suffers least from having fewer labels:** with 20% of the labels, 0.66 per recording (ResNet-18).
-- **Still open:** a semi-supervised method that beats the 20% baseline (pitch is the place to try), and how well the
-  models do on recordings from other sources.
+- **Semi-supervised learning does not help, on pitch either:** adding the 80% unlabelled training recordings with
+  self-made labels leaves the per-segment score within about half a point of the 20%-label models on average, and
+  lowers the per-recording score by 1–3 points. The gain seen on folds 0–1 did not hold on folds 2–4 (finding 13).
+- **Still open:** how well the models do on recordings from other sources, and how many artists appear in both
+  training and test folds.
 
 All numbers are on recordings the model never saw during training, but from the same collection. How well this
 carries over to recordings from other sources is not tested yet.
@@ -113,6 +114,7 @@ is settled).
 - **Semi-supervised per recording (`semirec`, added 3 Dec):** the same, but each unlabelled recording gets one
   pseudo-label: the average of the model's guesses over all its segments (they share one makam), used only when that
   average is at least 90% sure. Renewed every epoch. Being tested on pitch (see *Next steps*, item 7).
+  *After the run (3 Dec):* no gain over `sup20` on pitch (finding 13).
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
   (for later analysis by recording type). `summary.csv` collects all runs; copies are kept in `results/`.
@@ -122,10 +124,11 @@ is settled).
 *Correction:* the 22 November setup (in the *Findings log*) gives the custom CNN as ~1.6 M parameters. That number
 came from a wrong comment in the code. Every training log reports 2.4 M, so the model itself never changed.
 
-## Main findings in short (3 December 2026)
+## Main findings in short (3 December 2026, after the semi-supervised runs on pitch)
 
-A summary of the findings below, after the complete grid (90 runs, 5 folds) and the results per recording. The
-numbers in brackets point to the detailed findings. Macro F1; chance with 20 makams is 0.05.
+A summary of the findings below, after the complete grid (90 runs, 5 folds), the results per recording and the
+semi-supervised runs on pitch (30 runs, 5 folds). The numbers in brackets point to the detailed findings. Macro F1;
+chance with 20 makams is 0.05.
 
 1. **Pitch is the best input for every model** (10). Per 30-second segment, all labels:
 
@@ -150,14 +153,18 @@ numbers in brackets point to the detailed findings. Macro F1; chance with 20 mak
    tonic. Saba is recognised best (97% of its recordings), neva and muhayyer worst (57–60%).
 6. **The model knows when it is unsure** (12): when it is more than 90% sure (about a quarter of the recordings) it
    is right 99% of the time; below 30%, only 23%. A prototype can answer "unsure" instead of guessing.
-7. **Semi-supervised learning has not paid off yet** (6): tested on mel, fold 0 only, +2 points for the custom CNN
-   and −1 for ResNet-18 over the same 20% labels. The models learn from their own wrong guesses. A new method with
-   one pseudo-label per recording (`semirec`) is set up for pitch (*Next steps*, item 7).
+7. **Semi-supervised learning does not pay off** (6, 13). On pitch, all 5 folds, both methods (a self-made label per
+   segment, `semi`, or per whole recording, `semirec`) stay within about half a point of the 20%-label models per
+   segment (+0.5 and +0.2 on average, ahead in 8 of 15 runs each), and fall 1.1 and 2.9 points below them per
+   recording. Only the custom CNN with `semi` gains a little (+1.6 per segment, +1.7 per recording). For comparison,
+   all labels instead of 20% add 14–18 points. The models learn from their own wrong guesses (13–23% of the
+   self-made labels are wrong).
 8. **Smaller findings:** shrinking the linear spectrogram to 224 × 224 costs about 9 points (2); rerunning a model
    gives the same result within 2.5 points, 0.7 on average (11).
 
-**Not known yet:** whether `semirec` beats the 20% baseline on pitch, and how well the models do on recordings from
-other sources. All results are on recordings the models never saw during training, but from the same collection.
+**Not known yet:** how well the models do on recordings from other sources, and how many artists appear in both
+training and test folds. All results are on recordings the models never saw during training, but from the same
+collection.
 
 ## Notes for Muhammed Denli (3 December 2026)
 
@@ -224,6 +231,13 @@ of an app; the CREPE pitch extraction and tonic detection are. An app has to pre
   on average (0.1 to 2.3), while `semi` gains 0.5 on average. The full result goes into the findings when the run
   is finished.
 - *Mixup and the pitch window test* are not done yet (*Next steps*, items 4 and 5).
+
+**5. Update, 3 Dec, after the semi-supervised run finished.** The preliminary `semirec` numbers in point 4 (folds
+0–1) did not hold over all 5 folds. Per segment both methods are within about half a point of the 20%-label models
+on average; per recording they are 1–3 points below them (finding 13). So for a ViT comparison with 20% of the
+labels, the CNN number to compare against stays `sup20` (finding 10 per segment, finding 12 per recording). The 30
+runs are in `results/session4_kaggle.csv`, `results/per_recording.csv` and `results/session4_pseudo_labels.csv`;
+their weights are in the fourth session's output (Furkan has a copy).
 
 ## Findings so far
 
@@ -431,6 +445,60 @@ ResNet-18 on pitch, all 5 test folds together (2,705 recordings, each tested onc
 Numbers: `results/per_recording.csv` (one row per run) and `results/per_recording_predictions.csv` (one row per run
 and test recording), made by `src/per_recording.py` from the third session's `results.zip`.
 
+**13. Semi-supervised learning on pitch, all 5 folds: no gain** (added 3 Dec; fourth Kaggle session, 30 runs,
+3.7 hours on two T4 GPUs).
+
+![Semi-supervised on pitch vs. 20% labels, all 5 folds](docs/figures/semi_pitch_5fold.png)
+
+Both methods start from the same 20% labelled recordings as `sup20` in the same fold (about 430 recordings), and add
+the other 80% of the training recordings without their labels. The "teacher" (a slowly updated copy of the model)
+labels them: `semi` gives each segment its own label when the teacher is at least 95% sure; `semirec` gives a whole
+recording one label when the teacher's average over its segments is at least 90% sure. The settings were fixed
+before the run (*Next steps*, item 7), not tuned on the test folds. Macro F1, mean ± standard deviation over the 5
+folds:
+
+| Model | 20% labels (`sup20`) | + `semi` | + `semirec` | All labels (`sup`) |
+|---|---|---|---|---|
+| **Per 30-second segment** | | | | |
+| Custom CNN (from scratch) | 0.475 ± 0.008 | **0.491 ± 0.016** | 0.477 ± 0.015 | 0.611 ± 0.009 |
+| ResNet-18 (pretrained) | **0.520 ± 0.014** | 0.517 ± 0.013 | 0.519 ± 0.020 | 0.657 ± 0.009 |
+| EfficientNet-B0 (pretrained) | 0.510 ± 0.009 | 0.512 ± 0.017 | **0.515 ± 0.020** | 0.646 ± 0.007 |
+| **Per whole recording (soft vote)** | | | | |
+| Custom CNN (from scratch) | 0.576 ± 0.017 | **0.593 ± 0.012** | 0.564 ± 0.024 | 0.752 ± 0.019 |
+| ResNet-18 (pretrained) | **0.657 ± 0.019** | 0.634 ± 0.008 | 0.618 ± 0.032 | 0.800 ± 0.010 |
+| EfficientNet-B0 (pretrained) | **0.652 ± 0.019** | 0.624 ± 0.031 | 0.616 ± 0.024 | 0.799 ± 0.011 |
+
+(Bold: best of the three 20%-label columns.)
+
+- **Per segment, no clear change.** Compared with `sup20` on the same fold: +0.5 points on average for `semi` and
+  +0.2 for `semirec`, each ahead in 8 of 15 runs. The differences per fold go from −2.7 to +3.7 points, about the
+  size of the run-to-run noise (up to 2.4 points, finding 11). Only the custom CNN with `semi` is ahead by more than
+  a point on average (+1.6, in 4 of 5 folds). Accuracy per segment rises a little more (+0.8 and +1.1 points, ahead
+  in 10 of 15 runs each).
+- **Per recording, worse.** −1.1 points on average for `semi` (ahead in 6 of 15 runs) and −2.9 for `semirec` (ahead
+  in 2 of 15). ResNet-18 and EfficientNet-B0 lose 2–4 points with either method; only the custom CNN with `semi`
+  gains (+1.7).
+- **Combining the segments helps less after semi-supervised training.** For the pretrained models with 20% labels,
+  going from segments to whole recordings adds 13.7–14.2 points; after `semi` 11.3–11.7, after `semirec` 9.9–10.0.
+  A likely reason: the self-made labels make the model's mistakes on a recording more alike. With `semirec` every
+  segment of a chosen recording gets the same label, right or wrong, so a test recording's segments tend to be
+  wrong together and the vote cannot correct them. This fits the numbers but was not tested separately.
+- **The gain on folds 0–1 did not hold.** On folds 0–1, `semirec` was ahead of `sup20` in all 6 runs (+1.8 points
+  on average); on folds 2–4 it was 0.8 points behind on average. The preliminary number in the notes for Muhammed
+  Denli (+1.7, 5 runs) came from folds 0–1.
+- **The self-made labels.** By the last epoch, `semirec` labels 27–30% of the unlabelled recordings, 86–87% of them
+  correctly; `semi` labels 58–65% of the unlabelled segments, 77–80% correctly (checked against the true labels
+  afterwards; never used in training). The model then learns the 13–23% wrong ones as if they were true. Right
+  after the labelled-only epochs only a few recordings pass the 90% bar (2.5% at epoch 5), so those few are repeated
+  for a whole epoch and a wrong one among them weighs heavily.
+- The test scores logged in the middle of training (epochs 5 and 10, 0.15–0.46) are not comparable with the final
+  ones; as everywhere in this project, only the score after the last epoch is used.
+
+So with this data, self-training on the model's own guesses does not replace labels: all labels instead of 20% add
+14–18 points (per segment and per recording), the semi-supervised methods −4 to +2. Numbers: `results/session4_kaggle.csv`
+(per segment), the `semi` and `semirec` rows of `results/per_recording.csv` (per recording) and
+`results/session4_pseudo_labels.csv` (self-made labels per epoch).
+
 ## Next steps
 
 1. **Finish the grid** (all models × mel, linear, pitch × all labels / 20% labels × 5 folds) on Kaggle.
@@ -440,6 +508,7 @@ and test recording), made by `src/per_recording.py` from the third session's `re
 3. **Semi-supervised, next try:** vote the pseudo-label over all segments of an unlabelled recording (they share
    one makam, and knowing which segments belong together is not a label), and/or raise the labelled share. Then run
    it for all folds, at least for the custom CNN.
+   *Done as `semirec` (item 7) on 3 December: no gain (finding 13).*
 4. **Reduce overfitting of the pretrained models:** mixup, label smoothing, more weight decay, a lower learning rate
    for the pretrained layers. Any choice of epochs is made on a validation split inside the training folds.
 5. **Pitch input size test** (1-second vs. half-second windows) on one fold.
@@ -456,6 +525,12 @@ and test recording), made by `src/per_recording.py` from the third session's `re
      meaningful (above 0.9 the supervised model is right 99% of the time). The settings (90%, 3 labelled-only
      epochs, 3 epochs ramp) are fixed in advance, not tuned on the test folds.
    - `semi`: the per-segment method of finding 6 (so far only tested on mel), as a comparison.
+   *Run on 3 Dec (fourth session, 30 runs): neither method beats `sup20`; per recording both are below it
+   (finding 13).*
+8. **If semi-supervised learning is taken further** (added 3 Dec, not started): weight the self-made labels' loss
+   by how many recordings pass the bar, so that a few early ones cannot dominate an epoch; or label fewer
+   recordings but only the most certain ones per makam. Any new variant gets its own approach name, so the 30 runs
+   of finding 13 stay comparable. Otherwise finding 13 is reported as a negative result.
 
 ## How to run
 
@@ -787,6 +862,83 @@ In short, with all 5 folds of the grid finished:
 
 All numbers are on recordings the model never saw during training, but from the same collection. How well this
 carries over to recordings from other sources is not tested yet.
+
+### Status on 3 December 2026, results per recording, before the semi-supervised runs on pitch
+
+| Step | State |
+|---|---|
+| Audio converted to 16 kHz FLAC, cut into segments, 5 folds | done |
+| Mel, linear and pitch (CREPE) exported for Kaggle | done |
+| Linear size test (224 × 224 vs. stored size) | done: stored size wins |
+| Semi-supervised: first method | failed (see findings), kept in `results/` for the report |
+| Semi-supervised: fixed method, checked on fold 0 | slightly better than its baseline for the custom CNN only; not in the grid |
+| CNN grid on Kaggle: 3 models × 3 inputs × (all labels, 20% labels) × 5 folds = 90 runs | **done** (third session, 2–3 Dec, all 90 runs in one go, 10.3 hours on two T4 GPUs) |
+| Saving results permanently from Kaggle | done: the notebook writes `results_log.csv` and `summary.csv`, prints both in the log, and keeps them in the version's output; copy in `results/session3_kaggle.csv` |
+| Results per whole recording | **done** for all 90 runs (finding 12, `results/per_recording.csv`) |
+| Robustness analysis, prototype app | later |
+
+### Outlook as written on 3 December 2026, after the results per recording, before the semi-supervised runs on pitch
+
+![Per recording vs. per segment](docs/figures/per_recording.png)
+
+![Confusion matrix per recording, ResNet-18 on pitch](docs/figures/confusion_recordings_pitch.png)
+
+In short, with all 5 folds of the grid finished:
+
+- **Per whole recording, the best models name the right makam for 4 out of 5 recordings:** macro F1 0.80
+  (accuracy 0.80) for ResNet-18 and EfficientNet-B0 on pitch, against 0.68 for the best simple baseline (kNN on the
+  tonic-aligned pitch histogram, per recording). Per 30-second segment the same models reach 0.66 and 0.65.
+- **Pitch is the best input, for every model**, per segment and per recording. Chance with 20 makams is 0.05.
+- **Which model wins depends on the input:** the custom CNN trained from scratch is best on mel (0.69 per
+  recording); ResNet-18 is best on linear (0.64); on pitch ResNet-18 and EfficientNet-B0 are tied per recording.
+- **The mistakes are musically close makams:** beyati and uşşak, suzinak and hicazkar, mahur and rast, neva and
+  muhayyer with beyati. Neva and muhayyer are recognised least often (57% and 60% of their recordings), saba most
+  often (97%).
+- **The model knows when it is unsure:** when its average confidence is above 0.9, it is right 99% of the time;
+  below 0.3, only 23%. A prototype can show "unsure" instead of a wrong answer.
+- **Pitch suffers least from having fewer labels:** with 20% of the labels, 0.66 per recording (ResNet-18).
+- **Still open:** a semi-supervised method that beats the 20% baseline (pitch is the place to try), and how well the
+  models do on recordings from other sources.
+
+All numbers are on recordings the model never saw during training, but from the same collection. How well this
+carries over to recordings from other sources is not tested yet.
+
+### Main findings in short as written on 3 December 2026, before the semi-supervised runs on pitch
+
+A summary of the findings below, after the complete grid (90 runs, 5 folds) and the results per recording. The
+numbers in brackets point to the detailed findings. Macro F1; chance with 20 makams is 0.05.
+
+1. **Pitch is the best input for every model** (10). Per 30-second segment, all labels:
+
+   | Model | Mel | Linear | Pitch |
+   |---|---|---|---|
+   | Custom CNN (from scratch) | **0.56** | 0.43 | 0.61 |
+   | ResNet-18 (pretrained) | 0.43 | **0.55** | **0.66** |
+   | EfficientNet-B0 (pretrained) | 0.40 | 0.44 | 0.65 |
+
+   Pitch is also the most stable input (standard deviation over the folds below 1 point) and among the cheapest to
+   train (5–9 minutes per run, against 15–35 for linear).
+2. **Per whole recording, the best models get 4 out of 5 recordings right** (12): 0.80 on pitch for ResNet-18 and
+   EfficientNet-B0, against 0.68 for the best simple baseline (kNN on the tonic-aligned pitch histogram). Combining
+   a recording's segments adds 7–15 points over the per-segment score.
+3. **Which model wins depends on the input** (8, 10, 12). The small CNN trained from scratch wins on mel, on every
+   fold (0.69 per recording); the pretrained models memorise the mel training data (5). ResNet-18 wins on linear
+   (0.64 per recording). On pitch, ResNet-18 and EfficientNet-B0 are tied per recording (0.800 vs. 0.799).
+4. **Fewer labels hurt a lot, except on pitch** (9, 10, 11). With 20% of the labels, pitch still reaches 0.52 per
+   segment and 0.66 per recording (ResNet-18), 79% of its all-label score; mel and linear fall to 0.17–0.29.
+5. **The mistakes are between makams that are close in music theory** (12): beyati ↔ uşşak, suzinak → hicazkar,
+   mahur ↔ rast, ferahnak → segah, neva and muhayyer → beyati. These pairs share most of their notes and often the
+   tonic. Saba is recognised best (97% of its recordings), neva and muhayyer worst (57–60%).
+6. **The model knows when it is unsure** (12): when it is more than 90% sure (about a quarter of the recordings) it
+   is right 99% of the time; below 30%, only 23%. A prototype can answer "unsure" instead of guessing.
+7. **Semi-supervised learning has not paid off yet** (6): tested on mel, fold 0 only, +2 points for the custom CNN
+   and −1 for ResNet-18 over the same 20% labels. The models learn from their own wrong guesses. A new method with
+   one pseudo-label per recording (`semirec`) is set up for pitch (*Next steps*, item 7).
+8. **Smaller findings:** shrinking the linear spectrogram to 224 × 224 costs about 9 points (2); rerunning a model
+   gives the same result within 2.5 points, 0.7 on average (11).
+
+**Not known yet:** whether `semirec` beats the 20% baseline on pitch, and how well the models do on recordings from
+other sources. All results are on recordings the models never saw during training, but from the same collection.
 
 ## What changed along the way
 

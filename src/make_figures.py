@@ -248,6 +248,45 @@ def fig_per_recording(r):
     save(fig, "per_recording.png")
 
 
+def fig_semi_5fold(r):
+    """Pitch, 5 folds: change from the 20%-labels model (same fold) for the two semi-supervised methods.
+    Left per 30-second segment, right per whole recording (soft vote). Dot = one fold, bar = mean."""
+    p = r[r.data == "pitch"]
+    models = ["custom", "resnet18", "efficientnet_b0"]
+    meth = [("semi", "self-made label per segment"), ("semirec", "self-made label per recording")]
+    rows = [(m, ap, lab) for m in models for ap, lab in meth]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), sharey=True)
+    for ax, col, title in zip(axes, ["seg_macro_f1", "rec_soft_macro_f1"],
+                              ["Per 30-second segment", "Per whole recording"]):
+        piv = p.pivot_table(index=["model", "fold"], columns="approach", values=col)
+        for i, (m, ap, _) in enumerate(rows):
+            d = (piv.loc[m, ap] - piv.loc[m, "sup20"]).to_numpy() * 100
+            y = len(rows) - 1 - i
+            ax.barh(y, d.mean(), height=0.5, color=MODEL_COLOR[m], alpha=1.0 if ap == "semirec" else 0.55)
+            ax.scatter(d, np.full(len(d), y), s=14, color=INK, zorder=3)
+            ax.text(8.4, y, f"{d.mean():+.1f}", va="center", ha="right", color=INK2, fontsize=8.5)
+        ax.axvline(0, color=INK2, linewidth=1)
+        ax.set_xlim(-11, 8.6)
+        ax.grid(axis="y", visible=False)
+        ax.set_title(title)
+        ax.set_xlabel("Macro F1 points vs. 20% labels only")
+    axes[0].set_yticks(range(len(rows)), [f"{MODEL_NAME[m].split(' (')[0]}, {lab}" for m, _, lab in reversed(rows)],
+                       fontsize=8.5)
+    full = {}
+    for col in ("seg_macro_f1", "rec_soft_macro_f1"):
+        piv = p.pivot_table(index=["model", "fold"], columns="approach", values=col)
+        g = ((piv["sup"] - piv["sup20"]) * 100).groupby("model").mean()
+        lo, hi = f"{g.min():+.0f}", f"{g.max():+.0f}"
+        full[col] = lo if lo == hi else f"{lo} to {hi}"
+    fig.suptitle("Pitch, 5 folds: semi-supervised learning does not beat training on the 20% labels alone",
+                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.text(0.01, -0.03, "Bar = mean of 5 folds, dot = one fold, number = mean; same folds and same labelled "
+             f"recordings in every run. For comparison, all labels instead of 20%: {full['seg_macro_f1']} per "
+             f"segment, {full['rec_soft_macro_f1']} per recording.", color=MUTED, fontsize=8.5)
+    fig.tight_layout()
+    save(fig, "semi_pitch_5fold.png")
+
+
 def fig_confusion_recordings(pr, run_prefix="resnet18_pitch_sup_fold"):
     """Confusion matrix per recording (soft vote), all 5 test folds together, rows = true makam, in %."""
     from matplotlib.colors import LinearSegmentedColormap
@@ -297,5 +336,8 @@ if __name__ == "__main__":
                heading="All 5 folds: pitch is the best input; the from-scratch CNN wins only on mel")
     fig_baselines_5fold(s3)
     if (RES / "per_recording.csv").exists():
-        fig_per_recording(pd.read_csv(RES / "per_recording.csv"))
+        r = pd.read_csv(RES / "per_recording.csv")
+        fig_per_recording(r)
+        if r.approach.isin(["semi", "semirec"]).any():
+            fig_semi_5fold(r)
         fig_confusion_recordings(pd.read_csv(RES / "per_recording_predictions.csv"))
