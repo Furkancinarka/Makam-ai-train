@@ -19,6 +19,16 @@ Every run's `test_idx.npy` was checked against the Kaggle package's `folds.csv`,
 | `son_egitim_kaybi` | training loss at the last epoch |
 | `dk` | minutes per run on one T4 |
 
+`per_recording.csv` and `per_recording_predictions.csv` are the same 24 runs scored per whole recording by
+`src/per_recording.py` (Furkan's script, run unchanged on the ViT run folders), so their columns are the same as the
+CNN files in `results/cnn train/`:
+
+- `per_recording.csv`: one row per run. Segment scores (`seg_*`), recording scores with the soft vote
+  (`rec_soft_*`, the mean class probability; this is `kayit_f1` / `kayit_acc` above) and with the majority vote
+  (`rec_vote_*`).
+- `per_recording_predictions.csv`: one row per run and test recording: true makam, both votes, number of segments,
+  segments right, and the soft vote's confidence.
+
 The full run folders (result.json, history.json, test_idx/test_pred/test_prob.npy) are in the Kaggle dataset
 `makam-vit-results`. A local copy is `vit_histogram_sonuclar.zip` in this folder. It is not in git: `*.zip` under
 `results/` is ignored.

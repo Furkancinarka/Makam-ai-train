@@ -1,49 +1,55 @@
-﻿aile,model,girdi,etiket,katlar,seg_f1_fold01,kayit_f1_fold01,seg_f1_5fold,kayit_f1_5fold,dk_kosu
-CNN,Özel CNN (sıfırdan),Lineer,tümü,0,0.4419,,,,34.7
-CNN,Özel CNN (sıfırdan),Lineer,%20,0,0.2191,,,,37.3
-CNN,Özel CNN (sıfırdan),Mel,tümü,"0,1",0.5592,,,,7.8
-CNN,Özel CNN (sıfırdan),Mel,%20,"0,1",0.2782,,,,8.1
-CNN,Özel CNN (sıfırdan),Pitch 2B,tümü,0,0.6054,,,,8.0
-CNN,Özel CNN (sıfırdan),Pitch 2B,%20,0,0.4634,,,,8.5
-CNN,EfficientNet-B0,Lineer,tümü,"0,1",0.468,,,,32.1
-CNN,EfficientNet-B0,Lineer,%20,"0,1",0.1891,,,,34.4
-CNN,EfficientNet-B0,Mel,tümü,"0,1",0.3931,,,,8.8
-CNN,EfficientNet-B0,Mel,%20,"0,1",0.1612,,,,9.2
-CNN,EfficientNet-B0,Pitch 2B,tümü,"0,1",0.6524,,,,8.95
-CNN,EfficientNet-B0,Pitch 2B,%20,"0,1",0.505,,,,9.35
-CNN,ResNet-18,Lineer,tümü,"0,1",0.5532,,,,15.55
-CNN,ResNet-18,Lineer,%20,"0,1",0.2564,,,,16.55
-CNN,ResNet-18,Mel,tümü,"0,1",0.4292,,,,4.3
-CNN,ResNet-18,Mel,%20,"0,1",0.164,,,,4.5
-CNN,ResNet-18,Pitch 2B,tümü,"0,1",0.6667,,,,4.55
-CNN,ResNet-18,Pitch 2B,%20,"0,1",0.5168,,,,4.75
-ViT,AST,Lineer,tümü,"0,1,2,3,4",0.3559,0.3939,0.3557,0.3949,142.852
-ViT,AST,Mel,tümü,"0,1,2,3,4",0.4513,0.5294,0.4513,0.5278,32.9499
-ViT,AST,Pitch 2B,tümü,"0,1",0.6109,0.7561,,,37.9808
-ViT,DeiT,Lineer,tümü,"0,1,2,3,4",0.3906,0.4398,0.3787,0.4192,152.5087
-ViT,DeiT,Mel,tümü,"0,1,2,3,4",0.4477,0.527,0.4587,0.5294,34.846
-ViT,DeiT,Pitch 2B,tümü,"0,1",0.6353,0.7789,,,40.0781
-Klasik ML,CatBoost,PCD x 3 dilim,tümü,"0,1,2,3,4",0.5621,0.7325,0.5514,0.7136,
-Klasik ML,kNN (k=15),PCD x 3 dilim,tümü,"0,1,2,3,4",0.4703,0.6448,0.4675,0.6425,
-Klasik ML,Lojistik regresyon,PCD x 3 dilim,tümü,"0,1,2,3,4",0.4624,0.6201,0.454,0.6107,
-Klasik ML,Random Forest,PCD x 3 dilim,tümü,"0,1,2,3,4",0.5338,0.6738,0.5259,0.661,
-Klasik ML,SVM (RBF),PCD x 3 dilim,tümü,"0,1,2,3,4",0.5591,0.6992,0.5523,0.6916,
-Klasik ML,XGBoost,PCD x 3 dilim,tümü,"0,1,2,3,4",0.5535,0.7022,0.5406,0.6877,
-Klasik ML,CatBoost,PCD,tümü,"0,1,2,3,4",0.5659,0.7104,0.5618,0.7162,
-Klasik ML,kNN (k=15),PCD,tümü,"0,1,2,3,4",0.5047,0.6705,0.4996,0.6717,
-Klasik ML,Lojistik regresyon,PCD,tümü,"0,1,2,3,4",0.4839,0.6326,0.4764,0.6154,
-Klasik ML,Random Forest,PCD,tümü,"0,1,2,3,4",0.561,0.7041,0.5582,0.7008,
-Klasik ML,SVM (RBF),PCD,tümü,"0,1,2,3,4",0.5591,0.6965,0.5581,0.6953,
-Klasik ML,XGBoost,PCD,tümü,"0,1,2,3,4",0.5597,0.7046,0.5542,0.7019,
-Klasik ML,CatBoost,PCD+PD,tümü,"0,1,2,3,4",0.5797,0.733,0.5759,0.7268,
-Klasik ML,kNN (k=15),PCD+PD,tümü,"0,1,2,3,4",0.4658,0.6443,0.4722,0.6518,
-Klasik ML,Lojistik regresyon,PCD+PD,tümü,"0,1,2,3,4",0.4791,0.6348,0.4685,0.6215,
-Klasik ML,Random Forest,PCD+PD,tümü,"0,1,2,3,4",0.5709,0.7159,0.5681,0.7133,
-Klasik ML,SVM (RBF),PCD+PD,tümü,"0,1,2,3,4",0.5547,0.6746,0.5506,0.6777,
-Klasik ML,XGBoost,PCD+PD,tümü,"0,1,2,3,4",0.5688,0.7196,0.5642,0.7204,
-Klasik ML,CatBoost,PD,tümü,"0,1,2,3,4",0.5598,0.7164,0.558,0.71,
-Klasik ML,kNN (k=15),PD,tümü,"0,1,2,3,4",0.4435,0.6159,0.4535,0.6366,
-Klasik ML,Lojistik regresyon,PD,tümü,"0,1,2,3,4",0.4806,0.6372,0.4707,0.6229,
-Klasik ML,Random Forest,PD,tümü,"0,1,2,3,4",0.5443,0.6982,0.5453,0.6938,
-Klasik ML,SVM (RBF),PD,tümü,"0,1,2,3,4",0.5433,0.6605,0.5391,0.6625,
-Klasik ML,XGBoost,PD,tümü,"0,1,2,3,4",0.553,0.6994,0.5482,0.6978,
+﻿aile,model,girdi,yaklasim,etiket_orani,n_fold,seg_f1_5fold,seg_f1_std,kayit_f1_5fold,kayit_f1_std,kayit_acc_5fold,seg_f1_fold01,kayit_f1_fold01
+CNN,Özel CNN,Lineer,sup,%100,5,0.4317,0.0158,0.5223,0.0249,0.5342,0.431,0.5187
+CNN,Özel CNN,Lineer,sup20,%20,5,0.2175,0.0125,0.2314,0.0151,0.2418,0.2148,0.2294
+CNN,EfficientNet-B0,Lineer,sup,%100,5,0.4422,0.0236,0.5101,0.0384,0.5165,0.4642,0.5434
+CNN,EfficientNet-B0,Lineer,sup20,%20,5,0.1941,0.0122,0.2099,0.0187,0.2152,0.1894,0.197
+CNN,ResNet-18,Lineer,sup,%100,5,0.5518,0.0196,0.6358,0.026,0.6373,0.5496,0.6342
+CNN,ResNet-18,Lineer,sup20,%20,5,0.2625,0.0146,0.2921,0.0132,0.3013,0.255,0.29
+CNN,Özel CNN,Mel,sup,%100,5,0.5635,0.0203,0.6899,0.0266,0.6887,0.5571,0.6844
+CNN,Özel CNN,Mel,sup20,%20,5,0.2941,0.0229,0.3334,0.0368,0.3419,0.2735,0.3047
+CNN,EfficientNet-B0,Mel,sup,%100,5,0.401,0.0179,0.4795,0.0297,0.485,0.3982,0.4698
+CNN,EfficientNet-B0,Mel,sup20,%20,5,0.1682,0.0135,0.1835,0.0088,0.187,0.1569,0.1802
+CNN,ResNet-18,Mel,sup,%100,5,0.4294,0.0194,0.5067,0.0212,0.5091,0.4234,0.4994
+CNN,ResNet-18,Mel,sup20,%20,5,0.1873,0.0173,0.1991,0.021,0.2059,0.1742,0.1824
+CNN,Özel CNN,Pitch 2B,semi,%20,5,0.4914,0.0164,0.593,0.0117,0.6,0.4948,0.5852
+CNN,Özel CNN,Pitch 2B,semirec,%20,5,0.4774,0.0154,0.5636,0.0242,0.5753,0.4918,0.5828
+CNN,Özel CNN,Pitch 2B,sup,%100,5,0.6112,0.0091,0.7524,0.0186,0.7579,0.6061,0.7452
+CNN,Özel CNN,Pitch 2B,sup20,%20,5,0.4753,0.0081,0.5756,0.0168,0.583,0.472,0.5754
+CNN,EfficientNet-B0,Pitch 2B,semi,%20,5,0.5115,0.0175,0.6241,0.0307,0.6359,0.5165,0.6332
+CNN,EfficientNet-B0,Pitch 2B,semirec,%20,5,0.5153,0.0197,0.6158,0.0237,0.627,0.5226,0.6162
+CNN,EfficientNet-B0,Pitch 2B,sup,%100,5,0.6461,0.0066,0.7992,0.0113,0.8015,0.6487,0.7992
+CNN,EfficientNet-B0,Pitch 2B,sup20,%20,5,0.5099,0.0094,0.6519,0.0191,0.6584,0.511,0.6546
+CNN,ResNet-18,Pitch 2B,semi,%20,5,0.517,0.0125,0.6337,0.0079,0.644,0.5156,0.632
+CNN,ResNet-18,Pitch 2B,semirec,%20,5,0.5186,0.0199,0.6178,0.032,0.6307,0.535,0.637
+CNN,ResNet-18,Pitch 2B,sup,%100,5,0.6572,0.0089,0.7996,0.0101,0.8026,0.658,0.79
+CNN,ResNet-18,Pitch 2B,sup20,%20,5,0.5198,0.0136,0.6566,0.019,0.6621,0.5124,0.6436
+ViT,AST,Lineer,sup,%100,5,0.3557,0.0126,0.3949,0.0162,0.4018,0.3559,0.3939
+ViT,DeiT,Lineer,sup,%100,5,0.3787,0.0129,0.4192,0.0206,0.4262,0.3906,0.4398
+ViT,AST,Mel,sup,%100,5,0.4513,0.0124,0.5278,0.0086,0.5335,0.4512,0.5294
+ViT,DeiT,Mel,sup,%100,5,0.4587,0.0222,0.5294,0.0253,0.5331,0.4477,0.527
+ViT,AST,Pitch 2B,sup,%100,2,,,,,,0.6109,0.756
+ViT,DeiT,Pitch 2B,sup,%100,2,,,,,,0.6353,0.7788
+Klasik,Lojistik regresyon,PCD,sup,%100,5,0.4764,0.0117,0.6154,0.0253,0.6296,0.4839,0.6326
+Klasik,kNN (k=15),PCD,sup,%100,5,0.4996,0.011,0.6717,0.0226,0.6854,0.5047,0.6705
+Klasik,Random Forest,PCD,sup,%100,5,0.5582,0.0084,0.7008,0.0141,0.7135,0.561,0.7041
+Klasik,XGBoost,PCD,sup,%100,5,0.5542,0.016,0.7019,0.0253,0.7113,0.5597,0.7046
+Klasik,CatBoost,PCD,sup,%100,5,0.5618,0.0146,0.7162,0.0206,0.7253,0.5659,0.7104
+Klasik,SVM (RBF),PCD,sup,%100,5,0.5581,0.0039,0.6953,0.0233,0.6954,0.5591,0.6965
+Klasik,Lojistik regresyon,PCD+PD,sup,%100,5,0.4685,0.0163,0.6215,0.0185,0.6266,0.4791,0.6348
+Klasik,kNN (k=15),PCD+PD,sup,%100,5,0.4722,0.0117,0.6518,0.0229,0.6606,0.4658,0.6443
+Klasik,Random Forest,PCD+PD,sup,%100,5,0.5681,0.0089,0.7133,0.0155,0.7235,0.5709,0.7159
+Klasik,XGBoost,PCD+PD,sup,%100,5,0.5642,0.009,0.7204,0.0169,0.7257,0.5688,0.7196
+Klasik,CatBoost,PCD+PD,sup,%100,5,0.5759,0.0076,0.7268,0.0176,0.7327,0.5797,0.733
+Klasik,SVM (RBF),PCD+PD,sup,%100,5,0.5506,0.0069,0.6777,0.0189,0.6765,0.5547,0.6746
+Klasik,Lojistik regresyon,PD,sup,%100,5,0.4707,0.015,0.6229,0.0179,0.6285,0.4806,0.6372
+Klasik,kNN (k=15),PD,sup,%100,5,0.4535,0.0153,0.6366,0.0299,0.6418,0.4435,0.6159
+Klasik,Random Forest,PD,sup,%100,5,0.5453,0.009,0.6938,0.0116,0.7035,0.5443,0.6982
+Klasik,XGBoost,PD,sup,%100,5,0.5482,0.0099,0.6978,0.014,0.7046,0.553,0.6994
+Klasik,CatBoost,PD,sup,%100,5,0.558,0.0084,0.71,0.019,0.7146,0.5598,0.7164
+Klasik,SVM (RBF),PD,sup,%100,5,0.5391,0.0082,0.6625,0.0143,0.6603,0.5433,0.6605
+Klasik,Lojistik regresyon,PCD×3 dilim,sup,%100,5,0.454,0.0109,0.6107,0.0187,0.6233,0.4624,0.6201
+Klasik,kNN (k=15),PCD×3 dilim,sup,%100,5,0.4675,0.0076,0.6425,0.0159,0.6673,0.4703,0.6448
+Klasik,Random Forest,PCD×3 dilim,sup,%100,5,0.5259,0.0123,0.661,0.0176,0.688,0.5338,0.6738
+Klasik,XGBoost,PCD×3 dilim,sup,%100,5,0.5406,0.0165,0.6877,0.0193,0.7035,0.5535,0.7022
+Klasik,CatBoost,PCD×3 dilim,sup,%100,5,0.5514,0.0138,0.7136,0.0205,0.7279,0.5621,0.7325
+Klasik,SVM (RBF),PCD×3 dilim,sup,%100,5,0.5523,0.0088,0.6916,0.021,0.6932,0.5591,0.6992
