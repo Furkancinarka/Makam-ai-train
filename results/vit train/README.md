@@ -1,9 +1,8 @@
 # ViT results (AST and DeiT)
 
-`vit_runs.csv` has one row per finished run, 24 runs in all:
-
-- mel and linear: AST and DeiT, folds 0–4.
-- pitch: AST and DeiT, folds 0–1.
+`vit_runs.csv` has one row per finished run: AST and DeiT × mel, linear and pitch × folds 0–4, 30 runs in all. The
+pitch runs of folds 2–4 were trained on 8 Dec 2026, with the same code and settings as folds 0–1 (`denli-vit`
+d266cd9, pitch resized to 224 × 224, batch 32, 15 epochs).
 
 All runs use the supervised setting with all labels. The scores come from each run's `result.json`. The
 recording-level scores are computed from `test_prob.npy`, as the mean of a recording's segment probabilities.
@@ -19,7 +18,7 @@ Every run's `test_idx.npy` was checked against the Kaggle package's `folds.csv`,
 | `son_egitim_kaybi` | training loss at the last epoch |
 | `dk` | minutes per run on one T4 |
 
-`per_recording.csv` and `per_recording_predictions.csv` are the same 24 runs scored per whole recording by
+`per_recording.csv` and `per_recording_predictions.csv` are the same 30 runs scored per whole recording by
 `src/per_recording.py` (Furkan's script, run unchanged on the ViT run folders), so their columns are the same as the
 CNN files in `results/cnn train/`:
 
@@ -30,12 +29,14 @@ CNN files in `results/cnn train/`:
   segments right, and the soft vote's confidence.
 
 The full run folders (result.json, history.json, test_idx/test_pred/test_prob.npy) are in the Kaggle dataset
-`makam-vit-results`. A local copy is `vit_histogram_sonuclar.zip` in this folder. It is not in git: `*.zip` under
+`makam-vit-results`. The local copy of all 30 is `archive (9).zip` in this folder. It is not in git: `*.zip` under
 `results/` is ignored.
 
-Fold 0–1 means, segment / recording macro-F1:
+5-fold means, segment / recording macro-F1:
 
 | Model | Mel | Linear | Pitch |
 |---|---|---|---|
 | AST | 0.45 / 0.53 | 0.36 / 0.39 | 0.61 / 0.76 |
-| DeiT | 0.45 / 0.53 | 0.39 / 0.44 | 0.64 / 0.78 |
+| DeiT | 0.46 / 0.53 | 0.38 / 0.42 | 0.63 / 0.78 |
+
+For comparison, ResNet-18 and EfficientNet-B0 on pitch reach 0.66 / 0.80 and 0.65 / 0.80 on the same folds.

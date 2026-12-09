@@ -22,9 +22,10 @@ One row per model × input × approach. Columns:
 | `n_fold` | number of folds the model has run on |
 | `seg_f1_5fold`, `seg_f1_std` | segment macro-F1, mean and standard deviation over the 5 folds |
 | `kayit_f1_5fold`, `kayit_f1_std`, `kayit_acc_5fold` | the same per recording (soft vote: mean of the segments' class probabilities) |
-| `seg_f1_fold01`, `kayit_f1_fold01` | mean of folds 0 and 1, the folds every model has |
+| `seg_f1_fold01`, `kayit_f1_fold01` | mean of folds 0 and 1, for comparison with the early fold 0–1 numbers |
 
-The 5-fold columns are empty when a model has not run on all 5 folds yet (ViT on pitch: folds 0–1 so far).
+Every model has run on all 5 folds (the ViT pitch runs since 8 Dec 2026). The 5-fold columns stay empty for any
+model that has not, in case one is added later.
 
 For the classical models the scores here are means of the per-fold scores. `histogram train/sonuclar.csv` pools
 the 5 folds instead, so its numbers can differ slightly.
@@ -35,9 +36,8 @@ The same, one row per run and fold: `seg_f1`, `seg_acc`, `kayit_f1`, `kayit_acc`
 
 ## `sinif_kayit_f1.csv`
 
-Recording-level F1 per makam for a few models: ResNet-18 and EfficientNet-B0 on pitch, CatBoost on PCD+PD, and the
-custom CNN on mel (5 folds), plus ResNet-18 and DeiT on pitch on folds 0–1. Rows are sorted by the ResNet-18
-column, hardest makam first.
+Recording-level F1 per makam for a few models, all over 5 folds: ResNet-18, EfficientNet-B0, DeiT and AST on
+pitch, CatBoost on PCD+PD, and the custom CNN on mel. Rows are sorted by the ResNet-18 column, hardest makam first.
 
 ## `kanal_analizi.csv`
 
@@ -64,8 +64,8 @@ In short:
 
 ## Figure
 
-`docs/figures/models_inputs_fold01.png` compares all models and inputs, as fold 0–1 means. It was made for the
-3 Dec 2026 summary and will be redrawn once the ViT pitch runs cover all 5 folds.
+`docs/figures/models_inputs_5fold.png` compares all models and inputs, as 5-fold means of segment and
+recording macro-F1.
 
 These tables were built from the `per_recording*.csv` files in `cnn train/` and `vit train/`, and from the
 histogram models' class probabilities, which `kod/histogram_modeller.py --katlar kaggle` writes to
