@@ -685,6 +685,8 @@ or record one with the microphone, and the page shows the 3 most likely makams w
 the audio exactly like the training data (it imports `kod/makam_veri.py`) and averages the five EfficientNet-B0
 pitch models. It needs the trained weights in `runs_session3/runs/` (not in git). On 60 test recordings it gave
 the same accuracy as the Kaggle runs. Details, checks and limits: [`app/README.md`](app/README.md).
+*Added 17 Dec:* the five EfficientNet-B0 pitch models are now in git (`weights/`, 79 MB), and the app uses them by
+default, so it runs right after cloning; `runs_session3/runs/` is only needed for the ResNet-18 and custom CNN models.
 
 ## Repository layout
 
@@ -698,6 +700,7 @@ src/ssl_pretrain.py         self-supervised pretraining of a CNN on unlabelled s
 src/per_recording.py        results per whole recording (vote over its segments), from saved predictions
 src/make_figures.py         README figures from results/
 app/                        prototype web app: predict.py (audio -> top 3 makams), server.py, index.html
+weights/                    the five EfficientNet-B0 pitch models (all labels) used by the app, 16 MB each
 notebooks/kaggle_cnn.ipynb  the Kaggle notebook
 results/                    result tables and training logs copied from Kaggle
 docs/figures/               the figures in this README

@@ -15,15 +15,18 @@ CREPE loads its weights then.
 - `--model resnet18`: use ResNet-18 instead of the default `efficientnet_b0`;
 - `--folds 0`: one model instead of five;
 - `--port`;
-- `--weights`: the folder with the run folders, default `runs_session3/runs`.
+- `--weights`: the folder with the run folders, default `weights/` (or `runs_session3/runs` if there is no `weights/`).
 
 Without a web page: `python app/predict.py some_recording.mp3`. It also takes `--tonic auto|templates|end`.
 
 **Needs:**
 - the packages used for training and data preparation: torch, torchvision, torchcrepe, librosa, soundfile, pandas,
   scikit-learn;
-- the trained weights `runs_session3/runs/<model>_pitch_sup_fold0…4/model.pt`. They are not in git; they are in the
-  output of the third Kaggle session.
+- the trained weights. The five EfficientNet-B0 pitch models that the app uses by default are in git since 17 Dec,
+  in `weights/efficientnet_b0_pitch_sup_fold0…4/model.pt` (16 MB each, 79 MB together; the repository is private), so
+  the app runs right after cloning. The ResNet-18 and custom CNN models (`--model resnet18` / `custom`) are not in git;
+  they are in the output of the third Kaggle session, `runs/<model>_pitch_sup_fold0…4/model.pt`; use them with
+  `--weights path/to/runs`.
 
 Nothing else is needed: the web part uses only the Python standard library. A GPU is used when there is one; on a
 CPU, CREPE is the slow step.
