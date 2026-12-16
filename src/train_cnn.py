@@ -14,6 +14,9 @@ Approaches (2): sup   = all training labels.
                 semirec = semi, but each unlabelled RECORDING gets one pseudo-label: the teacher's class
                         probabilities are averaged over all its segments (they share one makam) once per epoch,
                         and only recordings above --rec-threshold are used, all their segments with that label.
+                ssl_sup / ssl_sup20 (added 17 Dec) = sup / sup20, but the network starts from the
+                        self-supervised weights of src/ssl_pretrain.py (<ssl-dir>/<model>_<data>_sslpre_fold<k>/
+                        backbone.pt, trained without labels on the training folds) instead of ImageNet.
 Folds (5): splits/folds.csv (recording-level, shared with the ViT experiments).
 
 Example:
@@ -56,6 +59,7 @@ class CustomCNN(nn.Module):
 
 VIT = ("ast", "deit")
 SEMI = ("semi", "semirec")
+SSL = ("ssl_sup", "ssl_sup20")      # fine-tuning from self-supervised weights (src/ssl_pretrain.py)
 AST_CKPT = "MIT/ast-finetuned-audioset-10-10-0.4593"
 DEIT_CKPT = "deit_base_distilled_patch16_384.fb_in1k"
 
@@ -266,7 +270,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["resnet50", "resnet18", "efficientnet_b0", "custom", *VIT])
     ap.add_argument("--data", required=True, choices=["mel", "linear", "pitch", "pitch3"])
-    ap.add_argument("--approach", required=True, choices=["sup", "sup20", *SEMI],
+    ap.add_argument("--approach", required=True, choices=["sup", "sup20", *SEMI, *SSL],
                     help="sup = all labels; sup20 = only the --label-frac labelled part (baseline for semi); "
                          "semi = labelled part + pseudo-labels on the rest, per segment; "
                          "semirec = the same, with one pseudo-label per unlabelled recording (vote of its segments)")
@@ -286,6 +290,8 @@ def main():
     ap.add_argument("--rec-threshold", type=float, default=0.9,
                     help="semirec: a recording is pseudo-labelled when its averaged confidence reaches this")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--ssl-dir", default=None, help="ssl_sup / ssl_sup20: folder with the *_sslpre_fold* runs "
+                                                    "(default: --out)")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--bench", type=int, default=0, help="time N steps and exit")
     ap.add_argument("--data-dir", default=str(CACHE), help="folder with <type>.npy and labels.npy")
@@ -310,12 +316,21 @@ def main():
     stats = input_stats(X, tr, a.seed + a.fold) if a.model == "ast" else None  # training folds only
     model = Net(a.model, n_cls, pretrained, a.img_size, in_hw=tuple(X.shape[-2:]), in_stats=stats,
                 in_ch=1 if X.dim() == 3 else X.shape[1])
+    if a.approach in SSL:              # start from the self-supervised backbone, new classification layer
+        src = Path(a.ssl_dir or a.out) / f"{a.model}_{a.data}_sslpre_fold{a.fold}" / "backbone.pt"
+        if not src.exists():
+            raise SystemExit(f"{src} not found: run src/ssl_pretrain.py for this model, input and fold first")
+        missing, unexpected = model.load_state_dict(torch.load(src, map_location="cpu", weights_only=True),
+                                                    strict=False)
+        assert not unexpected and missing and all(k.startswith(("net.fc.", "net.classifier.", "net.head."))
+                                                  for k in missing), (missing, unexpected)
+        print(f"self-supervised weights loaded from {src} (new layer: {', '.join(missing)})", flush=True)
     model = model.to(dev).to(memory_format=torch.channels_last)
     lr = a.lr or (1e-3 if a.model == "custom" else 5e-5 if a.model in VIT else 3e-4)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scaler = torch.amp.GradScaler()
 
-    labeled = tr if a.approach == "sup" else pick_labeled(tr, y.numpy(), rec, a.label_frac, a.seed + a.fold)
+    labeled = tr if a.approach in ("sup", "ssl_sup") else pick_labeled(tr, y.numpy(), rec, a.label_frac, a.seed + a.fold)
     # semi (v2): pseudo-labels come from a slowly moving average of the network (EMA "teacher"), which is
     # steadier than the network itself; distribution alignment keeps a few classes from taking over.
     teacher, prior, run_mean = None, None, None

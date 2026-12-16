@@ -23,6 +23,7 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Prototype app: upload or record a recording, get the 3 most likely makams | **first version** (3 Dec, `app/`, runs locally; see *How to run*, step 5) |
 | App: tonic for audio that does not end on the karar | **done** (4 Dec): found by matching makam templates; clips cut mid-piece right about twice as often (*Next steps*, item 10) |
 | 3-octave pitch input (`pitch3`), against the confusion of close makams | set up (3 Dec), to be run on Kaggle (*Next steps*, item 9) |
+| Self-supervised pretraining of ResNet-18 and EfficientNet-B0 on pitch (lightly), then fine-tuning | set up (17 Dec), to be run on Kaggle (*Next steps*, item 11) |
 | Robustness analysis | later |
 
 ## Current outlook
@@ -121,6 +122,9 @@ is settled).
 - **3-octave pitch (`pitch3`, added 3 Dec):** the pitch image keeps the octave instead of folding every note into
   one octave above the tonic: one octave per image channel (below the tonic, first and second octave above), same
   size, 3 × 160 × 30. Summed over the channels it is the `pitch` image. See *Next steps*, item 9.
+- **Self-supervised (`sslpre`, then `ssl_sup` / `ssl_sup20`, added 17 Dec):** first the network learns without
+  labels from the training folds (`src/ssl_pretrain.py`, VICReg from lightly), then it is trained exactly like
+  `sup` / `sup20`, starting from those weights instead of the ImageNet ones. See *Next steps*, item 11.
 - **Training:** 15 epochs, AdamW, mixed precision, time shifts and SpecAugment-style masking.
 - **Results per run:** accuracy, macro precision, recall and F1, the confusion matrix, and every prediction
   (for later analysis by recording type). `summary.csv` collects all runs; copies are kept in `results/`.
@@ -578,6 +582,35 @@ So with this data, self-training on the model's own guesses does not replace lab
    instead of 28–33%, and the right makam is in the top 3 for 77–86%. The trained models are unchanged; this is only
    how the app finds the tonic. Details: `app/README.md`, `results/app_tonic_search.csv`,
    `results/app_tonic_clips.csv`.
+11. **Self-supervised pretraining** (added 17 Dec, set up, to be run on Kaggle), for ResNet-18 and EfficientNet-B0
+   on pitch.
+
+   **Library.** [lightly](https://github.com/lightly-ai/lightly): MIT licence, `pip install lightly`, many methods
+   (VICReg, BYOL, SimCLR, SimSiam, ...). Only its loss functions and projection heads are used, inside our own
+   training loop, so the data, folds and models stay the same as in the grid. Two alternatives were checked and
+   not used: solo-learn is heavy to adapt (PyTorch Lightning, DALI, ImageNet-style configs), and BYOL-A is built
+   for log-mel input with its own encoder.
+
+   **Step 1, `sslpre`** (`src/ssl_pretrain.py`). Per fold, only the training-fold segments are used, and no
+   labels.
+   - *Pairs:* two different 30-second segments of the same recording. A recording has one makam, and which
+     segments belong to a recording is known for any audio, so it is not a label.
+   - *Augmentations:* each segment gets time shift, time crop, masking, gain and a little noise. The pitch axis is
+     never shifted, because that would change the intervals from the tonic, and so the makam.
+   - *Training:* VICReg loss (works with small batches, no negatives), 30 epochs, batch 128, starting from the
+     ImageNet weights. BYOL is available as `--method byol`.
+   - *Check, as a report only:* the frozen features are tested with a kNN (training-fold labels → test fold),
+     before and after pretraining.
+
+   **Step 2, `ssl_sup` / `ssl_sup20`.** The same as `sup` / `sup20` (15 epochs, same 20% labelled recordings),
+   but starting from the step-1 weights, with a new classification layer. They compare directly with the grid
+   (findings 10, 12) and with the semi-supervised runs (finding 13).
+
+   **Size:** 10 pretraining runs + 20 fine-tuning runs, estimated at 3.5–4.5 hours on Kaggle's two T4s.
+
+   **Checked so far:** the whole chain on a small fake dataset, for VICReg and BYOL, `pitch` and `pitch3`.
+   Expectation: the semi-supervised runs gave no gain (finding 13), so a large gain is not expected here either;
+   the most likely place for one is with 20% of the labels.
 
 ## How to run
 
@@ -616,6 +649,11 @@ the log as a `RESULT_CSV,...` line. The last cell prints `summary.csv` and `resu
 Version → Save & Run All*, so that `/kaggle/working` is kept as the version's output. The training script is now
 Denli's version from `denli-vit`: CNN training is unchanged, but it also saves the class probabilities
 (`test_prob.npy`) for per-recording results.
+
+*Self-supervised (added 17 Dec):* the notebook's `RUN_SSL` cell installs `lightly` (Internet on), pretrains
+ResNet-18 and EfficientNet-B0 on pitch for all 5 folds, then fine-tunes them (`ssl_sup`, `ssl_sup20`). Locally:
+`python src/ssl_pretrain.py --model resnet18 --data pitch --fold 0 --data-dir kaggle_dataset_v2 --folds
+kaggle_dataset_v2/folds.csv`, then `python src/train_cnn.py ... --approach ssl_sup`.
 
 *3-octave pitch (added 3 Dec):* `python src/export_features.py --stage pitch3 --out kaggle_dataset_v2` writes
 `pitch3.npy` (265 MB) from the stored CREPE output in a few minutes, without running CREPE again. Add it to the
@@ -656,6 +694,7 @@ src/export_features.py      turns the pipeline output into compact arrays for Ka
 src/train_cnn.py            one training run (model, input, approach, fold)
 src/run_grid.py             runs the grid, with a time limit and resume
 src/sync_notebook.py        copies train_cnn.py, run_grid.py and per_recording.py into the Kaggle notebook
+src/ssl_pretrain.py         self-supervised pretraining of a CNN on unlabelled segments (lightly, VICReg / BYOL)
 src/per_recording.py        results per whole recording (vote over its segments), from saved predictions
 src/make_figures.py         README figures from results/
 app/                        prototype web app: predict.py (audio -> top 3 makams), server.py, index.html

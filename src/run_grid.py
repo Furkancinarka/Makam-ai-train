@@ -14,6 +14,10 @@ Examples
                                                                    # several processes share one job queue
 Exit codes: 0 = grid finished (for this shard), 3 = stopped by the time budget (run it again).
 
+Self-supervised (added 17 Dec): approach "sslpre" runs src/ssl_pretrain.py (no labels; writes backbone.pt),
+"ssl_sup" / "ssl_sup20" then fine-tune from it with train_cnn.py. Run the sslpre jobs first (a separate call), so the
+fine-tuning jobs never wait for a backbone that another process is still training.
+
 Every finished run is also appended to <runs>/results_log.csv (never rewritten) and printed to the log as a
 "RESULT_CSV," line, so the numbers survive even if the run folders are lost.
 """
@@ -93,6 +97,10 @@ def main():
     ap.add_argument("--sizes", nargs="+", default=["mel=0", "linear=224", "pitch=224"],
                     help="input size per data type: 0 = stored size (no resize), 224 = resize to 224x224")
     ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--ssl-epochs", type=int, default=30, help="sslpre: epochs of self-supervised pretraining")
+    ap.add_argument("--ssl-batch", type=int, default=128)
+    ap.add_argument("--ssl-method", default="vicreg", choices=["vicreg", "byol"])
+    ap.add_argument("--ssl-pairs", default="recording", choices=["recording", "segment"])
     ap.add_argument("--budget-hours", type=float, default=11.0)
     ap.add_argument("--shard", default="0/1", help="i/n: this process takes jobs i, i+n, ...")
     ap.add_argument("--no-pretrained", action="store_true", help="testing only")
@@ -137,7 +145,15 @@ def main():
             except FileExistsError:
                 continue
         print(f"[{k}/{len(jobs)}] {m} {d} {ap_} fold{f}", flush=True)
-        rc = subprocess.call([sys.executable, str(HERE / "train_cnn.py"), "--model", m, "--data", d,
+        if ap_ == "sslpre":
+            rc = subprocess.call([sys.executable, str(HERE / "ssl_pretrain.py"), "--model", m, "--data", d,
+                                  "--fold", str(f), "--epochs", str(a.ssl_epochs), "--batch", str(a.ssl_batch),
+                                  "--method", a.ssl_method, "--pairs", a.ssl_pairs,
+                                  "--img-size", str(sizes.get(d, 224)), "--out", a.runs, "--data-dir", a.data_dir,
+                                  "--folds", a.folds, "--deadline", str(deadline)]
+                                 + (["--no-pretrained"] if a.no_pretrained else []))
+        else:
+            rc = subprocess.call([sys.executable, str(HERE / "train_cnn.py"), "--model", m, "--data", d,
                               "--approach", ap_, "--fold", str(f), "--epochs", str(a.epochs),
                               "--img-size", str(sizes.get(d, 224)), "--batch", str(a.batch), "--out", a.runs,
                               # stored-size linear images are large: split batches in 2 so EfficientNet fits a T4
