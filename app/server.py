@@ -14,7 +14,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from predict import ROOT, MakamModel
+from predict import WEIGHTS, MakamModel
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 200 * 1024 * 1024
@@ -76,7 +76,7 @@ def main():
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--host", default="127.0.0.1", help="127.0.0.1 = only this computer")
     ap.add_argument("--model", default="efficientnet_b0", choices=["efficientnet_b0", "resnet18", "custom"])
-    ap.add_argument("--weights", default=str(ROOT / "runs_session3" / "runs"))
+    ap.add_argument("--weights", default=str(WEIGHTS))
     ap.add_argument("--folds", default="0,1,2,3,4")
     a = ap.parse_args()
     Handler.model = MakamModel(a.model, a.weights, [int(f) for f in a.folds.split(",")])

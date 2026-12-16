@@ -18,7 +18,7 @@ on the karar, and that tonic is used alone, as in training (tonic="auto", the de
 fold 1 and checked on fold 0 (app/README.md). tonic="end": always the training-time method; "templates": always the
 search.
 
-    python app/predict.py some_recording.mp3 [--model efficientnet_b0] [--weights runs_session3/runs]
+    python app/predict.py some_recording.mp3 [--model efficientnet_b0] [--weights weights]
 """
 import argparse
 import sys
@@ -38,6 +38,8 @@ from train_cnn import Net  # noqa: E402
 MAKAMS = ["acemaşiran", "acemkürdi", "beyati", "buselik", "ferahnak", "hicaz", "hicazkar", "hüseyni", "hüzzam",
           "karcığar", "kürdilihicazkar", "mahur", "muhayyer", "neva", "nihavent", "rast", "saba", "segah", "suzinak",
           "uşşak"]
+# trained models: weights/ (in git: the five EfficientNet-B0 pitch models) or the full Kaggle output
+WEIGHTS = ROOT / "weights" if (ROOT / "weights").exists() else ROOT / "runs_session3" / "runs"
 TEMPLATES = Path(__file__).resolve().parent / "makam_templates.npy"   # (20, 160), class order = MAKAMS
 TONIC_CANDIDATES, TONIC_TAU, END_GAP = 12, 0.2, 0.02
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -151,7 +153,7 @@ def note_name(hz):
 
 
 class MakamModel:
-    def __init__(self, model="efficientnet_b0", weights=ROOT / "runs_session3" / "runs", folds=(0, 1, 2, 3, 4),
+    def __init__(self, model="efficientnet_b0", weights=WEIGHTS, folds=(0, 1, 2, 3, 4),
                  device=None, tonic="auto"):
         self.tonic_method = tonic
         self.templates = np.load(TEMPLATES)
@@ -230,7 +232,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("audio")
     ap.add_argument("--model", default="efficientnet_b0", choices=["efficientnet_b0", "resnet18", "custom"])
-    ap.add_argument("--weights", default=str(ROOT / "runs_session3" / "runs"))
+    ap.add_argument("--weights", default=str(WEIGHTS))
     ap.add_argument("--folds", default="0,1,2,3,4")
     ap.add_argument("--tonic", default="auto", choices=["auto", "templates", "end"],
                     help="auto (default) = end tonic if it fits the makam templates, else search; templates = always "
