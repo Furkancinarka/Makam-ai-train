@@ -23,7 +23,7 @@ Data preparation uses Muhammed Denli's pipeline (`kod/makam_veri.py`, from the `
 | Prototype app: upload or record a recording, get the 3 most likely makams | **first version** (3 Dec, `app/`, runs locally; see *How to run*, step 5) |
 | App: tonic for audio that does not end on the karar | **done** (4 Dec): found by matching makam templates; clips cut mid-piece right about twice as often (*Next steps*, item 10) |
 | 3-octave pitch input (`pitch3`), against the confusion of close makams | set up (3 Dec), to be run on Kaggle (*Next steps*, item 9) |
-| Self-supervised pretraining of ResNet-18 and EfficientNet-B0 on pitch (lightly), then fine-tuning | set up (17 Dec), to be run on Kaggle (*Next steps*, item 11) |
+| Self-supervised pretraining of ResNet-18 and EfficientNet-B0 on pitch (lightly), then fine-tuning | **done** (fifth Kaggle session, 16–17 Dec, 30 runs, 4.3 hours): worse than the ImageNet start in every fold (finding 14, `results/session5_kaggle.csv`) |
 | Robustness analysis | later |
 
 ## Current outlook
@@ -169,6 +169,9 @@ chance with 20 makams is 0.05.
    recording. Only the custom CNN with `semi` gains a little (+1.6 per segment, +1.7 per recording). For comparison,
    all labels instead of 20% add 14–18 points. The models learn from their own wrong guesses (13–23% of the
    self-made labels are wrong).
+   *Added 17 Dec:* self-supervised pretraining did not help either (finding 14): starting the two pretrained CNNs
+   from self-supervised weights instead of ImageNet ones costs 2.5–4 points per segment and 4–8 per recording, in
+   every fold.
 8. **Smaller findings:** shrinking the linear spectrogram to 224 × 224 costs about 9 points (2); rerunning a model
    gives the same result within 2.5 points, 0.7 on average (11).
 
@@ -509,6 +512,63 @@ So with this data, self-training on the model's own guesses does not replace lab
 (per segment), the `semi` and `semirec` rows of `results/per_recording.csv` (per recording) and
 `results/session4_pseudo_labels.csv` (self-made labels per epoch).
 
+**14. Self-supervised pretraining on pitch, all 5 folds: worse than the ImageNet start** (added 17 Dec; fifth
+Kaggle session, 16–17 Dec, 10 pretraining + 20 fine-tuning runs, 4.3 hours on two T4 GPUs).
+
+![Self-supervised start vs. ImageNet start, pitch, all 5 folds](docs/figures/ssl_pitch_5fold.png)
+
+**Step 1, pretraining.** First, ResNet-18 and EfficientNet-B0 learned from the training-fold segments without any
+labels (*Next steps*, item 11):
+- method: VICReg from lightly;
+- pairs: two segments of the same recording;
+- start: the ImageNet weights;
+- length: 30 epochs.
+
+**Step 2, fine-tuning.** Then they were trained exactly like `sup` and `sup20` of the grid: same folds, same 20%
+labelled recordings, same 15 epochs. The only difference is the starting weights.
+
+Macro F1, mean ± standard deviation over the 5 folds:
+
+| Model, labels | ImageNet start (grid) | Self-supervised start | Difference, per fold |
+|---|---|---|---|
+| **Per 30-second segment** | | | |
+| ResNet-18, all labels | **0.657 ± 0.009** | 0.628 ± 0.016 | −1.9 to −4.4 |
+| EfficientNet-B0, all labels | **0.646 ± 0.007** | 0.621 ± 0.006 | −2.0 to −2.9 |
+| ResNet-18, 20% labels | **0.520 ± 0.014** | 0.479 ± 0.012 | −1.8 to −6.5 |
+| EfficientNet-B0, 20% labels | **0.510 ± 0.009** | 0.483 ± 0.011 | −1.4 to −4.3 |
+| **Per whole recording (soft vote)** | | | |
+| ResNet-18, all labels | **0.800 ± 0.010** | 0.761 ± 0.021 | −1.7 to −6.8 |
+| EfficientNet-B0, all labels | **0.799 ± 0.011** | 0.753 ± 0.017 | −3.1 to −7.5 |
+| ResNet-18, 20% labels | **0.657 ± 0.019** | 0.578 ± 0.016 | −5.0 to −12.3 |
+| EfficientNet-B0, 20% labels | **0.652 ± 0.019** | 0.581 ± 0.016 | −2.9 to −10.0 |
+
+- **Worse in every fold.** The self-supervised start was behind the ImageNet start in all 20 paired comparisons
+  (2 models × 2 label settings × 5 folds), per segment and per recording. On average it lost 2.5–3.0 points per
+  segment and 3.8–4.7 per recording with all labels, and 2.7–4.1 and 7.1–7.8 points with 20% of the labels.
+- **With 20% labels it is also below the semi-supervised runs** (finding 13): 0.58 per recording vs. 0.62–0.63.
+- **The pretraining itself did learn something about makams.** A k-nearest-neighbour classifier on the frozen
+  features (training-fold labels → test fold; a check only, not used to choose anything) went for ResNet-18 from
+  0.16 macro F1 with ImageNet features to 0.52 ± 0.02 after pretraining. For EfficientNet-B0 it rose only from
+  0.13 to 0.27 ± 0.09, and it varied a lot between folds (0.18–0.43). The pretraining loss fell steadily, and the
+  features did not collapse.
+- **Combining a recording's segments helps less after this pretraining.** Going from segments to whole
+  recordings adds 13.7–14.2 points with the ImageNet start and 20% labels, but only 9.8–9.9 with the
+  self-supervised start (all labels: 14.3–15.3 vs. 13.2–13.3). It is the same pattern as with `semirec`
+  (finding 13).
+- **A likely reason**, which fits the numbers but was not tested separately:
+  - the pairs teach the network to give the segments of one recording the same features;
+  - those features then also hold what is constant within a recording besides the makam, such as the performer,
+    the instruments and the recording;
+  - the segments of a test recording are then wrong together, and the vote cannot correct them.
+
+  Fine-tuning for 15 epochs with the settings of the grid, which were chosen for the ImageNet start, does not undo
+  this. With only about 14,700 training segments, the ImageNet weights are the better starting point here.
+
+So, like the semi-supervised methods (finding 13), self-supervised pretraining on our own unlabelled segments does
+not improve the CNNs: the ImageNet start trained with labels stays the best. Numbers: `results/session5_kaggle.csv`
+(per segment; the `sslpre` rows are the kNN check) and the `ssl_sup` / `ssl_sup20` rows of
+`results/per_recording.csv` (per recording). The app keeps the ImageNet-start models.
+
 ## Next steps
 
 1. **Finish the grid** (all models × mel, linear, pitch × all labels / 20% labels × 5 folds) on Kaggle.
@@ -611,6 +671,8 @@ So with this data, self-training on the model's own guesses does not replace lab
    **Checked so far:** the whole chain on a small fake dataset, for VICReg and BYOL, `pitch` and `pitch3`.
    Expectation: the semi-supervised runs gave no gain (finding 13), so a large gain is not expected here either;
    the most likely place for one is with 20% of the labels.
+   *Run on 16–17 Dec (fifth session, 30 runs): worse than the ImageNet start in every fold, also with 20% of the
+   labels (finding 14).*
 
 ## How to run
 

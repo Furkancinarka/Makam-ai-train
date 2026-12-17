@@ -287,6 +287,37 @@ def fig_semi_5fold(r):
     save(fig, "semi_pitch_5fold.png")
 
 
+def fig_ssl_5fold(r):
+    """Pitch, 5 folds: self-supervised start (ssl_sup / ssl_sup20) minus ImageNet start (sup / sup20), same fold and
+    same labelled recordings. Left per 30-second segment, right per whole recording (soft vote)."""
+    p = r[r.data == "pitch"]
+    rows = [(m, ap, lab) for m in ["resnet18", "efficientnet_b0"]
+            for ap, lab in (("sup", "all labels"), ("sup20", "20% of the labels"))]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
+    for ax, col, title in zip(axes, ["seg_macro_f1", "rec_soft_macro_f1"],
+                              ["Per 30-second segment", "Per whole recording"]):
+        piv = p.pivot_table(index=["model", "fold"], columns="approach", values=col)
+        for i, (m, ap, _) in enumerate(rows):
+            d = (piv.loc[m, "ssl_" + ap] - piv.loc[m, ap]).to_numpy() * 100
+            y = len(rows) - 1 - i
+            ax.barh(y, d.mean(), height=0.5, color=MODEL_COLOR[m], alpha=1.0 if ap == "sup" else 0.55)
+            ax.scatter(d, np.full(len(d), y), s=14, color=INK, zorder=3)
+            ax.text(2.6, y, f"{d.mean():+.1f}", va="center", ha="right", color=INK2, fontsize=8.5)
+        ax.axvline(0, color=INK2, linewidth=1)
+        ax.set_xlim(-14, 3)
+        ax.grid(axis="y", visible=False)
+        ax.set_title(title)
+        ax.set_xlabel("Macro F1 points vs. the ImageNet start")
+    axes[0].set_yticks(range(len(rows)), [f"{MODEL_NAME[m].split(' (')[0]}, {lab}" for m, _, lab in reversed(rows)],
+                       fontsize=8.5)
+    fig.suptitle("Pitch, 5 folds: starting from self-supervised weights is worse than starting from ImageNet",
+                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.text(0.01, -0.03, "Bar = mean of 5 folds, dot = one fold, number = mean. Same folds, same labelled recordings "
+             "and same fine-tuning as the grid; only the starting weights differ.", color=MUTED, fontsize=8.5)
+    fig.tight_layout()
+    save(fig, "ssl_pitch_5fold.png")
+
+
 def fig_confusion_recordings(pr, run_prefix="resnet18_pitch_sup_fold"):
     """Confusion matrix per recording (soft vote), all 5 test folds together, rows = true makam, in %."""
     from matplotlib.colors import LinearSegmentedColormap
@@ -340,4 +371,6 @@ if __name__ == "__main__":
         fig_per_recording(r)
         if r.approach.isin(["semi", "semirec"]).any():
             fig_semi_5fold(r)
+        if r.approach.isin(["ssl_sup", "ssl_sup20"]).any():
+            fig_ssl_5fold(r)
         fig_confusion_recordings(pd.read_csv(RES / "per_recording_predictions.csv"))
