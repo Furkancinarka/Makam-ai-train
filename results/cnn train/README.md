@@ -66,3 +66,9 @@ end tonic when this is at most 0.02.
 `app_tonic_clips.csv` — the same three methods through the app from the original mp3s (4 Dec). 60 recordings of
 fold 0, each whole and as 60-second clips (first, middle, last 60 s), with the fold-0 model; all three methods on the
 same CREPE output. Per method: right or not, makam in the top 3, tonic error in cents.
+
+`session5_kaggle.csv` — fifth Kaggle session (16–17 Dec 2026), self-supervised pretraining on pitch (finding 14):
+- `sslpre` rows: ResNet-18 and EfficientNet-B0, pretrained without labels (VICReg, 30 epochs), 5 folds. Their `test_*` columns are a kNN check on the frozen features, not a trained classifier.
+- `ssl_sup` / `ssl_sup20` rows: the same models fine-tuned from those weights like `sup` / `sup20`.
+
+Copied from the notebook log. Their results per recording are in `per_recording.csv` (now 140 runs; copied from the log). `per_recording_predictions.csv` does not have them, because the per-recording predictions file of that session was not downloaded.

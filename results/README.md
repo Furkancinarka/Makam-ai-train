@@ -2,7 +2,7 @@
 
 | Folder | Contents |
 |---|---|
-| `cnn train/` | Furkan's CNN runs: a copy of `results/` on the `furkan` branch as of 66e5296 (4 Dec 2026). Its README describes each file. |
+| `cnn train/` | Furkan's CNN runs: a copy of `results/` on the `furkan` branch as of b4aa784 (17 Dec 2026). Its README describes each file. |
 | `vit train/` | AST and DeiT runs, with the per-recording scores. |
 | `histogram train/` | Classical models on the pitch histograms. |
 
@@ -17,7 +17,7 @@ One row per model × input × approach. Columns:
 |---|---|
 | `aile` | model family: CNN, ViT, Klasik (classical models on pitch histograms) |
 | `girdi` | input: Mel, Lineer, Pitch 2B (160 × 30 image), or a histogram (PCD, PD, PCD+PD, PCD×3 dilim) |
-| `yaklasim` | `sup` all labels; `sup20` 20% of the training recordings labelled; `semi` and `semirec` the two semi-supervised methods on the same 20% (see `cnn train/README.md`) |
+| `yaklasim` | `sup` all labels; `sup20` 20% of the training recordings labelled; `semi` and `semirec` the two semi-supervised methods on the same 20%; `ssl_sup` and `ssl_sup20` the same as `sup` and `sup20`, but starting from self-supervised weights instead of ImageNet ones (see below and `cnn train/README.md`) |
 | `etiket_orani` | share of labelled training recordings (%100 or %20) |
 | `n_fold` | number of folds the model has run on |
 | `seg_f1_5fold`, `seg_f1_std` | segment macro-F1, mean and standard deviation over the 5 folds |
@@ -29,6 +29,32 @@ model that has not, in case one is added later.
 
 For the classical models the scores here are means of the per-fold scores. `histogram train/sonuclar.csv` pools
 the 5 folds instead, so its numbers can differ slightly.
+
+### Self-supervised pretraining (`ssl_sup`, `ssl_sup20`)
+
+Furkan's fifth Kaggle session (16–17 Dec 2026), ResNet-18 and EfficientNet-B0 on pitch, 5 folds:
+
+1. **Pretraining without labels** (`sslpre`): VICReg from lightly, 30 epochs on the training-fold segments. The
+   pairs are two segments of the same recording. It starts from the ImageNet weights.
+2. **Fine-tuning:** exactly like `sup` and `sup20` (same folds, same 20% labelled recordings, 15 epochs). Only the
+   starting weights differ.
+
+Macro-F1, 5-fold mean, segment / recording:
+
+| Model | `sup` (ImageNet start) | `ssl_sup` | `sup20` (ImageNet start) | `ssl_sup20` | `semi` (for comparison) |
+|---|---|---|---|---|---|
+| ResNet-18 | 0.657 / 0.800 | 0.628 / 0.761 | 0.520 / 0.657 | 0.479 / 0.578 | 0.517 / 0.634 |
+| EfficientNet-B0 | 0.646 / 0.799 | 0.621 / 0.753 | 0.510 / 0.652 | 0.483 / 0.581 | 0.511 / 0.624 |
+
+The self-supervised start is behind the ImageNet start in all 20 paired comparisons (2 models × 2 label settings ×
+5 folds), at both levels:
+- all labels: −2.5 to −3.0 points per segment, −3.8 to −4.7 per recording;
+- 20% labels: −2.7 to −4.1 per segment, −7.1 to −7.8 per recording.
+
+With 20% labels it is also below the semi-supervised runs. The `sslpre` rows of `cnn train/session5_kaggle.csv`
+are a kNN check of the frozen features, not trained classifiers, so they are not in these tables. The test sizes
+of all 20 runs match `folds.csv`; their per-recording predictions were not downloaded, so the recording lists
+themselves could not be compared.
 
 ## `tum_kosular_fold_bazinda.csv`
 
