@@ -106,7 +106,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="+", required=True, help="run folders' parent dir(s) and/or results.zip file(s)")
     ap.add_argument("--data-dir", default="kaggle_dataset_v2", help="folder with folds.csv, labels.npy, makams.txt")
-    ap.add_argument("--out", default="results")
+    ap.add_argument("--out", default="results/cnn train")
     a = ap.parse_args()
 
     data = Path(a.data_dir)

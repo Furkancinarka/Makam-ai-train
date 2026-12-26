@@ -23,7 +23,7 @@ Without a web page: `python app/predict.py some_recording.mp3`. It also takes `-
 - the packages used for training and data preparation: torch, torchvision, torchcrepe, librosa, soundfile, pandas,
   scikit-learn;
 - the trained weights. The five EfficientNet-B0 pitch models that the app uses by default are in git since 17 Dec,
-  in `weights/efficientnet_b0_pitch_sup_fold0…4/model.pt` (16 MB each, 79 MB together; the repository is private), so
+  in `weights/efficientnet_b0_pitch_sup_fold0…4/model.pt` (16 MB each, 79 MB together), so
   the app runs right after cloning. The ResNet-18 and custom CNN models (`--model resnet18` / `custom`) are not in git;
   they are in the output of the third Kaggle session, `runs/<model>_pitch_sup_fold0…4/model.pt`; use them with
   `--weights path/to/runs`.
@@ -111,7 +111,7 @@ supports the answer most.
 - **Errors are explained.** Unsupported formats, files that are not audio, and recordings shorter than 10 s give a
   clear message.
 - **Clips that do not end on the karar fail with the training-time tonic.** The same 60 recordings, each whole and
-  cut to 60-second clips, with the tonic from the last ~4 s (`results/app_clip_test.csv`):
+  cut to 60-second clips, with the tonic from the last ~4 s (`results/cnn train/app_clip_test.csv`):
 
   | Audio | Tonic right | Accuracy | Accuracy if the tonic were right |
   |---|---|---|---|
@@ -128,7 +128,7 @@ supports the answer most.
 
 **From the stored CREPE output**, all recordings of one test fold, with that fold's model. "Cut" leaves out the first
 and the last 30-second segment of each recording (no ending, no opening; about 5 segments remain). File:
-`results/app_tonic_search.csv`.
+`results/cnn train/app_tonic_search.csv`.
 
 | | Tonic from the end (before) | Template search only | **App default (`auto`)** | The recording's own tonic |
 |---|---|---|---|---|
@@ -138,7 +138,7 @@ and the last 30-second segment of each recording (no ending, no opening; about 5
 | Fold 0, whole (check) | 79.6% | 76.4% | **78.3%** | 79.6% |
 
 **From the original mp3s**, through the app: the same 60 recordings and clips as above, all three methods on the
-same CREPE output. File: `results/app_tonic_clips.csv`.
+same CREPE output. File: `results/cnn train/app_tonic_clips.csv`.
 
 | Audio | Accuracy: end → `auto` | Right makam in top 3: end → `auto` | Tonic right: end → `auto` |
 |---|---|---|---|

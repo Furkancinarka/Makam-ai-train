@@ -1,74 +1,98 @@
 # Results
 
-`session1_kaggle.csv` — first Kaggle session (22 Nov 2026), copied from the notebook log because the session's
-files could not be downloaded. Scores are on the test fold after the last epoch (15). Per-segment predictions and
-model weights of these runs were not kept; the supervised runs are cheap to redo.
+| Folder | Contents |
+|---|---|
+| `cnn train/` | Furkan's CNN runs. Its README describes each file. |
+| `vit train/` | AST and DeiT runs, with the per-recording scores. |
+| `histogram train/` | Classical models on the pitch histograms. |
 
-Unfinished when the session stopped: `efficientnet_b0_mel_sup_fold4` (F1 0.41 at epoch 10) and
-`custom_mel_semi_fold1` (old method). `semi_v1` = the first, broken semi-supervised method; kept for the report.
+The files below put all three model families in one place. Every run uses the same segments and the same Kaggle
+folds (`folds.csv` of the data package).
 
-`session2_kaggle.csv` — second Kaggle session (23 Nov 2026), also copied from the notebook log. The first five rows
-are the semi-supervised check (mel, fold 0). The rows marked `grid, session 2` are the grid runs finished in folds 0
-and 1 (all labels and 20% labels, mel / linear / pitch). Mel runs that were already in session 1 were rerun; their
-session-1 score is given in the note. Not finished when the log was copied: the custom CNN on linear and pitch,
-fold 1. Precision and recall are in each run's `result.json` on Kaggle, not in the log, so they are not in this file.
+## `tum_sonuclar.csv`
 
-`session3_kaggle.csv` — third Kaggle session (2–3 Dec 2026), run with *Save & Run All*: the complete supervised grid,
-3 models × mel / linear / pitch × all labels (`sup`) / 20% labels (`sup20`) × 5 folds = 90 runs, all trained in this
-one session (the fold 0–1 runs of session 2 were redone, so all 90 come from the same code). This is the notebook's
-`runs/results_log.csv`, copied from the version log; `finished` is the time the run ended (Kaggle clock, UTC). It
-has accuracy, macro F1, macro precision and macro recall. Each run's folder in the version output also has the
-confusion matrix, the training history, the predictions and the class probabilities per test segment
-(`test_prob.npy`).
+One row per model × input × approach. Columns:
 
-`per_recording.csv` and `per_recording_predictions.csv` — results per whole recording for the 90 runs of the third
-session, made on 3 Dec by `src/per_recording.py` from that session's `results.zip` (the saved per-segment
-predictions and class probabilities). `per_recording.csv` has one row per run: segment-level scores (`seg_*`, the
-same as in `session3_kaggle.csv`), recording-level scores with the soft vote (`rec_soft_*`, mean class probability)
-and with the majority vote (`rec_vote_*`). `per_recording_predictions.csv` has one row per run and test recording:
-true makam, both votes, number of segments, segments right, and the soft vote's confidence.
+| Column | Meaning |
+|---|---|
+| `aile` | model family: CNN, ViT, Klasik (classical models on pitch histograms) |
+| `girdi` | input: Mel, Lineer, Pitch 2B (160 × 30 image), or a histogram (PCD, PD, PCD+PD, PCD×3 dilim) |
+| `yaklasim` | `sup` all labels; `sup20` 20% of the training recordings labelled; `semi` and `semirec` the two semi-supervised methods on the same 20%; `ssl_sup` and `ssl_sup20` the same as `sup` and `sup20`, but starting from self-supervised weights instead of ImageNet ones (see below and `cnn train/README.md`) |
+| `etiket_orani` | share of labelled training recordings (%100 or %20) |
+| `n_fold` | number of folds the model has run on |
+| `seg_f1_5fold`, `seg_f1_std` | segment macro-F1, mean and standard deviation over the 5 folds |
+| `kayit_f1_5fold`, `kayit_f1_std`, `kayit_acc_5fold` | the same per recording (soft vote: mean of the segments' class probabilities) |
+| `seg_f1_fold01`, `kayit_f1_fold01` | mean of folds 0 and 1, for comparison with the early fold 0–1 numbers |
 
-`session4_kaggle.csv` — fourth Kaggle session (3 Dec 2026), the two semi-supervised methods on pitch, all 5 folds:
-3 models × `semi` (one self-made label per segment, threshold 0.95) / `semirec` (one self-made label per whole
-recording, threshold 0.9) × 5 folds = 30 runs, with the same 20% labelled recordings as `sup20`. This is the
-notebook's `runs/results_log.csv`, same columns as `session3_kaggle.csv`. Their results per recording were added on
-3 Dec to `per_recording.csv` (now 120 runs) and `per_recording_predictions.csv`; the 90 runs that were already there
-did not change.
+Every model has run on all 5 folds (the ViT pitch runs since 8 Dec 2026). The 5-fold columns stay empty for any
+model that has not, in case one is added later.
 
-`session4_pseudo_labels.csv` — the self-made labels of those 30 runs, per epoch (from each run's `result.json`).
-`pseudo_mask_rate`: share of the unlabelled segments in a batch that got a self-made label (always 1 for `semirec`,
-which only trains on the recordings it picked); `pseudo_precision`: how many of those labels were right (checked
-against the true labels afterwards, never used in training); `pseudo_rec_used` / `pseudo_rec_precision` (`semirec`
-only): share of the unlabelled training recordings that got a label, and how many of those were right.
+For the classical models the scores here are means of the per-fold scores. `histogram train/sonuclar.csv` pools
+the 5 folds instead, so its numbers can differ slightly.
 
-`app_clip_test.csv` — test of the prototype app (3 Dec): 60 random recordings of test fold 0, fold-0
-EfficientNet-B0 on pitch, each whole and cut to 60-second clips (first, middle, last 60 s). Per row:
-- `app`: whether the app's answer was right;
-- `tonic_err`: the tonic error in cents against the recording's own tonic;
-- `true_tonic`: whether the answer with the recording's own tonic was right;
-- `search`, `search_tonic_err`: the same with a tonic search over 8 candidate pitch classes, choosing the one
-  the model is most sure about (did not help).
+### Self-supervised pretraining (`ssl_sup`, `ssl_sup20`)
 
-See `app/README.md`.
+Furkan's fifth Kaggle session (16–17 Dec 2026), ResNet-18 and EfficientNet-B0 on pitch, 5 folds:
 
-`app_tonic_search.csv` — the app's tonic search (4 Dec), from the stored CREPE output. Every recording of test
-fold 1 (where the settings were chosen) and fold 0 (check), with that fold's EfficientNet-B0 on pitch and makam
-templates from the other folds. Each recording is scored whole, and cut (without its first and last 30-second
-segment). Per row, whether the answer was right:
-- `end`: with the tonic from the last ~4 s, as in training;
-- `templates`: with the template search alone;
-- `auto`: with the app's default;
-- `true_tonic`: with the recording's own tonic.
+1. **Pretraining without labels** (`sslpre`): VICReg from lightly, 30 epochs on the training-fold segments. The
+   pairs are two segments of the same recording. It starts from the ImageNet weights.
+2. **Fine-tuning:** exactly like `sup` and `sup20` (same folds, same 20% labelled recordings, 15 epochs). Only the
+   starting weights differ.
 
-`end_tonic_template_gap` is how much worse the end tonic matches the templates than the best tonic; `auto` uses the
-end tonic when this is at most 0.02.
+Macro-F1, 5-fold mean, segment / recording:
 
-`app_tonic_clips.csv` — the same three methods through the app from the original mp3s (4 Dec). 60 recordings of
-fold 0, each whole and as 60-second clips (first, middle, last 60 s), with the fold-0 model; all three methods on the
-same CREPE output. Per method: right or not, makam in the top 3, tonic error in cents.
+| Model | `sup` (ImageNet start) | `ssl_sup` | `sup20` (ImageNet start) | `ssl_sup20` | `semi` (for comparison) |
+|---|---|---|---|---|---|
+| ResNet-18 | 0.657 / 0.800 | 0.628 / 0.761 | 0.520 / 0.657 | 0.479 / 0.578 | 0.517 / 0.634 |
+| EfficientNet-B0 | 0.646 / 0.799 | 0.621 / 0.753 | 0.510 / 0.652 | 0.483 / 0.581 | 0.511 / 0.624 |
 
-`session5_kaggle.csv` — fifth Kaggle session (16–17 Dec 2026), self-supervised pretraining on pitch (finding 14):
-- `sslpre` rows: ResNet-18 and EfficientNet-B0, pretrained without labels (VICReg, 30 epochs), 5 folds. Their `test_*` columns are a kNN check on the frozen features, not a trained classifier.
-- `ssl_sup` / `ssl_sup20` rows: the same models fine-tuned from those weights like `sup` / `sup20`.
+The self-supervised start is behind the ImageNet start in all 20 paired comparisons (2 models × 2 label settings ×
+5 folds), at both levels:
+- all labels: −2.5 to −3.0 points per segment, −3.8 to −4.7 per recording;
+- 20% labels: −2.7 to −4.1 per segment, −7.1 to −7.8 per recording.
 
-Copied from the notebook log. Their results per recording are in `per_recording.csv` (now 140 runs; copied from the log). `per_recording_predictions.csv` does not have them, because the per-recording predictions file of that session was not downloaded.
+With 20% labels it is also below the semi-supervised runs. The `sslpre` rows of `cnn train/session5_kaggle.csv`
+are a kNN check of the frozen features, not trained classifiers, so they are not in these tables. The test sizes
+of all 20 runs match `folds.csv`; their per-recording predictions were not downloaded, so the recording lists
+themselves could not be compared.
+
+## `tum_kosular_fold_bazinda.csv`
+
+The same, one row per run and fold: `seg_f1`, `seg_acc`, `kayit_f1`, `kayit_acc`.
+
+## `sinif_kayit_f1.csv`
+
+Recording-level F1 per makam for a few models, all over 5 folds: ResNet-18, EfficientNet-B0, DeiT and AST on
+pitch, CatBoost on PCD+PD, and the custom CNN on mel. Rows are sorted by the ResNet-18 column, hardest makam first.
+
+## `kanal_analizi.csv`
+
+The channel bias, for every supervised run with all labels.
+
+- 194 of the 2,705 recordings come from one YouTube channel ("Nota Eşliğinde Karaoke/İcrâ"), and so do 116 of the
+  120 nihavent recordings.
+- 32 pieces have two or more videos on that channel (66 recordings). For 25 of them the videos fall in different
+  folds, so the model may have trained on a video of the same piece.
+
+| Column | Meaning |
+|---|---|
+| `kayit_acc_kanal_disi` | recording accuracy on recordings from other sources |
+| `kayit_acc_kanal` | the same on the channel's recordings |
+| `kayit_acc_kanal_ciftsiz`, `kayit_acc_kanal_ciftli` | the channel's recordings split into pieces with one video and pieces with several |
+| `nihavent_recall`, `ort_recall` | recall of nihavent, and the mean recall over all makams |
+| `yanlis_nihavent_kanaldan`, `yanlis_nihavent_kanal_disi` | recordings wrongly predicted as nihavent, from the channel and from other sources |
+
+In short:
+- **Spectrogram models.** Models on mel and linear spectrograms are 14–34 points more accurate on the channel's
+  recordings than on the others. Their nihavent recall is 0.85–0.90, while their mean recall is 0.40–0.69. They
+  partly recognise the channel's sound rather than the makam.
+- **Pitch models.** Models on pitch show no such gap.
+
+## Figure
+
+`docs/figures/models_inputs_5fold.png` compares all models and inputs, as 5-fold means of segment and
+recording macro-F1.
+
+These tables were built from the `per_recording*.csv` files in `cnn train/` and `vit train/`, and from the
+histogram models' class probabilities, which `kod/histogram_modeller.py --katlar kaggle` writes to
+`~/makam_veri/histogram_ml/kaggle/` and which are not in git.

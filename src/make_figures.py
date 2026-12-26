@@ -1,4 +1,4 @@
-"""Make the README figures from the result files in results/.
+"""Make the README figures from the result files in "results/cnn train/".
 
 Usage: python src/make_figures.py      -> docs/figures/*.png
 """
@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 OUT = Path("docs/figures")
-RES = Path("results")
+RES = Path("results/cnn train")
 
 # palette (reference data-viz palette, light mode); colour follows the model, never its rank
 SURFACE, INK, INK2, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9"

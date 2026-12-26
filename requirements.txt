@@ -2,6 +2,8 @@
 #   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
 torch>=2.4
 torchvision
+timm>=1.0          # DeiT (ViT experiments)
+transformers>=4.45 # AST (ViT experiments)
 torchcrepe>=0.0.24
 librosa>=0.11
 soundfile>=0.13
@@ -11,3 +13,9 @@ pandas>=2.2
 scipy>=1.13
 scikit-learn>=1.5
 matplotlib>=3.9
+
+# only for the classical models (kod/histogram_modeller.py)
+xgboost
+catboost
+# only for self-supervised pretraining (src/ssl_pretrain.py)
+lightly
