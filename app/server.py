@@ -14,7 +14,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from predict import WEIGHTS, MakamModel
+from predict import MAKAMS, WEIGHTS, MakamModel
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 200 * 1024 * 1024
@@ -39,6 +39,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/info":
             self._send(200, {"models": f"{self.model.model}, folds {','.join(map(str, self.model.folds))}",
                              "device": self.model.device})
+        elif self.path == "/progress":                 # stage of the running analysis
+            self._send(200, self.model.progress)
+        elif self.path == "/makams":                   # average pitch-class distribution of each makam
+            self._send(200, {m: [round(float(v), 5) for v in t] for m, t in zip(MAKAMS, self.model.templates)})
         else:
             self._send(404, {"error": "not found"})
 
@@ -68,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
             os.remove(tmp)
 
     def log_message(self, fmt, *args):
+        if self.path == "/progress":                   # asked several times a second
+            return
         print("%s - %s" % (self.address_string(), fmt % args))
 
 
@@ -80,6 +86,7 @@ def main():
     ap.add_argument("--folds", default="0,1,2,3,4")
     a = ap.parse_args()
     Handler.model = MakamModel(a.model, a.weights, [int(f) for f in a.folds.split(",")])
+    Handler.model.warm_up()
     print(f"models loaded ({a.model}, folds {a.folds}, {Handler.model.device}); open http://localhost:{a.port}")
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
 

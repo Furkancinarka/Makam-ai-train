@@ -46,17 +46,19 @@ NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MIN_SECONDS = 10.0
 
 
-def load_audio(path):
-    """As kod/makam_veri.py _donustur: 16 kHz mono, trim (60 dB), peak 0.95, stored as 16-bit -> float32."""
+def load_audio(path, with_offset=False):
+    """As kod/makam_veri.py _donustur: 16 kHz mono, trim (60 dB), peak 0.95, stored as 16-bit -> float32.
+    with_offset: also return how many seconds of silence were trimmed from the start (for the page's playback)."""
     try:
         y, _ = librosa.load(path, sr=mv.SR, mono=True, res_type="soxr_hq")
     except Exception as e:
         raise ValueError("could not read this file as audio; please use mp3, wav, flac or ogg") from e
-    y, _ = librosa.effects.trim(y, top_db=60)
+    y, kept = librosa.effects.trim(y, top_db=60)
     if len(y) == 0 or np.abs(y).max() == 0:
         raise ValueError("the recording is silent")
     y = 0.95 * y / np.abs(y).max()
-    return (np.round(np.clip(y, -1, 1) * 32767).astype(np.int16) / 32768.0).astype(np.float32)  # PCM_16 FLAC
+    y = (np.round(np.clip(y, -1, 1) * 32767).astype(np.int16) / 32768.0).astype(np.float32)  # PCM_16 FLAC
+    return (y, float(kept[0]) / mv.SR) if with_offset else y
 
 
 def segments(y):
@@ -70,11 +72,14 @@ def segments(y):
     return starts, out
 
 
-def crepe(segs, device):
-    """As makam_veri.perde: CREPE full, hop 320, 50-1000 Hz, weighted argmax, periodicity median-filtered (3)."""
+def crepe(segs, device, on_segment=None):
+    """As makam_veri.perde: CREPE full, hop 320, 50-1000 Hz, weighted argmax, periodicity median-filtered (3).
+    on_segment(i): called before segment i (0-based) is analysed."""
     import torchcrepe
     f0s, confs = [], []
-    for s in segs:
+    for i, s in enumerate(segs):
+        if on_segment:
+            on_segment(i)
         with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16, enabled=device != "cpu"):
             f0, per = torchcrepe.predict(torch.from_numpy(s)[None], mv.SR, mv.CREPE["hop"], mv.CREPE["fmin"],
                                          mv.CREPE["fmax"], model=mv.CREPE["model"], return_periodicity=True,
@@ -146,6 +151,31 @@ def images_for_tonics(f0s, confs, tonics):
     return out
 
 
+def drawing_data(f0s, confs, starts, tonic_hz, offset=0.0, step=5):
+    """What the page draws; not used for the prediction. The melody of each segment in cents above the tonic (one
+    value per step x 20 ms, None = no clear pitch) and the pitch-class distribution of the whole recording (160 bins
+    of 7.5 cents, bin 0 = tonic). The tonic is moved by whole octaves to lie just below the median pitch."""
+    c = np.concatenate([mv.cent_egrisi(f, g, tonic_hz) for f, g in zip(f0s, confs)])
+    c = c[np.isfinite(c)]
+    if len(c):
+        tonic_hz *= 2.0 ** np.floor(np.median(c) / 1200)
+    melody = []
+    for f, g in zip(f0s, confs):
+        z = mv.cent_egrisi(f, g, tonic_hz)
+        z = z[:len(z) // step * step].reshape(-1, step)
+        ok = np.isfinite(z).sum(1) * 2 > step                       # more than half of the frames have a pitch
+        melody.append([round(float(np.nanmedian(r))) if k else None for r, k in zip(z, ok)])
+    pcd = np.mean([mv.perde_histogramlari(f, g, tonic_hz)[0] for f, g in zip(f0s, confs)], 0)
+    return {
+        "tonic_hz": round(float(tonic_hz), 1),
+        "starts": [round(float(b) + offset, 2) for b in starts],    # seconds in the uploaded file
+        "segment_s": mv.SEGMENT_SN,
+        "step_s": step * mv.CREPE["hop"] / mv.SR,
+        "melody": melody,
+        "pcd": [round(float(v), 5) for v in pcd],
+    }
+
+
 def note_name(hz):
     midi = 69 + 12 * np.log2(hz / 440.0)
     k = int(round(midi))
@@ -167,6 +197,12 @@ class MakamModel:
             net.load_state_dict(torch.load(p, map_location="cpu", weights_only=True))
             self.nets.append(net.eval().to(self.device))
         self.model, self.folds = model, tuple(folds)
+        self.progress = {"stage": "idle"}               # read by the page while an analysis runs
+
+    def warm_up(self):
+        """One silent segment through CREPE and the models, so that the first recording does not wait for loading."""
+        crepe([np.zeros(int(mv.SEGMENT_SN * mv.SR), np.float32)], self.device)
+        self.segment_probs(np.zeros((1, 160, 30), np.uint8))
 
     @torch.no_grad()
     def segment_probs(self, images):
@@ -176,14 +212,18 @@ class MakamModel:
 
     def predict(self, path, top=3):
         t0 = time.perf_counter()
-        y = load_audio(path)
+        self.progress = {"stage": "audio"}
+        y, offset = load_audio(path, with_offset=True)
         seconds = len(y) / mv.SR
         if seconds < MIN_SECONDS:
             raise ValueError(f"only {seconds:.1f} s of sound after trimming silence; at least {MIN_SECONDS:.0f} s "
                              "are needed (the models were trained on 30-second segments)")
         starts, segs = segments(y)
-        f0s, confs = crepe(segs, self.device)
+        f0s, confs = crepe(segs, self.device, lambda i: setattr(
+            self, "progress", {"stage": "pitch", "segment": i + 1, "segments": len(segs)}))
+        self.progress = {"stage": "makam"}
         r = self.score(f0s, confs, starts, top)
+        r["drawing"] = drawing_data(f0s, confs, starts, r["tonic_hz"], offset)
         r.update(seconds=round(seconds, 1), time_s=round(time.perf_counter() - t0, 1))
         return r
 

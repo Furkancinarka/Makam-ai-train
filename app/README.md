@@ -31,6 +31,19 @@ Without a web page: `python app/predict.py some_recording.mp3`. It also takes `-
 Nothing else is needed: the web part uses only the Python standard library. A GPU is used when there is one; on a
 CPU, CREPE is the slow step.
 
+## The page (redesigned 26 Dec)
+
+- **Turkish and English:** switch with TR / EN in the corner, at any moment; the browser remembers the choice. All
+  texts are in `TEXT` in `index.html`.
+- **The pitch circle:** one octave, divided into 53 koma, with the karar at the top. Turquoise is the pitch-class
+  distribution of the recording, coral the average of a makam (`makam_templates.npy`). The areas are proportional to
+  the values. Before a recording is chosen, the circle walks through the 20 makams; click any makam to compare.
+- **The melody:** the analysed 30-second segments side by side, in distance from the karar, each with its own guess.
+  Click to listen; during playback a cursor follows the melody and a needle shows the current pitch on the circle.
+- **The progress ring** shows the real stage of the analysis (`GET /progress`).
+
+The drawings come from `drawing_data` in `predict.py` and do not affect the prediction. The page needs no internet.
+
 ## What it does
 
 1. **The same preprocessing as the training data.** `predict.py` imports the functions of `kod/makam_veri.py` and
