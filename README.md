@@ -2,7 +2,7 @@
 
 **Makam recognition for Turkish music audio** · BLM9000 graduation project, Yıldız Technical University
 
-Ahmet Furkan Çınarka and Muhammed Denli · Advisor: Dr. Ahmet Elbir · [Project video](https://youtu.be/J-3NZ3tf29o)
+Ahmet Furkan Çınarka and Muhammed Denli · Advisor: Dr. Ahmet Elbir · [Project video](https://youtu.be/VC0U45Z52m0)
 
 This repository combines the data pipeline, deep-learning experiments, classical pitch-histogram baselines, result
 analysis, and a local browser app. The system estimates pitches relative to the tonic (karar), builds a 2-D pitch
