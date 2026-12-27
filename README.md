@@ -5,7 +5,7 @@ Automatic classification of Turkish musical makams from audio. Graduation projec
 University, Department of Computer Engineering. Authors: Ahmet Furkan Çınarka and Muhammed Denli; advisor: Dr. Ahmet
 Elbir.
 
-**Project video:** <https://youtu.be/J-3NZ3tf29o>
+**Project video:** <https://youtu.be/VC0U45Z52m0>
 
 This branch is the detailed record of the combined project: data preparation, CNN and ViT training, classical
 pitch-histogram baselines, evaluation, and the local web application. The audio itself is not included in this
