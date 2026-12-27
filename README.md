@@ -11,6 +11,15 @@ The system follows the melody of a recording, measures every pitch from the toni
 2-D pitch image. An image network then names the makam. A small web app shows the three most likely makams and how far
 the answer can be trusted.
 
+## Project scope
+
+The completed deep-learning comparison contains five models: three CNNs (ResNet-18, EfficientNet-B0, and a CNN
+trained from scratch) and two pre-trained ViTs (DeiT-B and AST). A custom ViT trained from scratch was planned but
+not completed. Six classical machine-learning models on pitch histograms are included as baselines, not counted as
+part of the deep-model comparison. The supervised results for the five deep models cover mel, linear and 2-D pitch
+inputs; the additional low-label, semi-supervised and self-supervised runs cover the configurations listed in the
+result tables.
+
 ## Results
 
 2,705 recordings (179.8 hours) in 20 makams, cut into 18,429 segments of 30 seconds. 5-fold cross-validation, grouped
@@ -29,13 +38,17 @@ by YouTube video. Macro F1 per recording, mean of the five test folds:
 - **The pitch image is the best input for every deep model.** ResNet-18 on pitch names the right makam for 80.3% of the
   recordings.
 - **Classical models** on pitch histograms reach 0.727 (CatBoost); a nearest-neighbour baseline reaches 0.672.
-- **Semi-supervised training** with 20% of the labels helped only the ViTs, by about 2 points (AST and DeiT-B,
-  segment-level pseudo-labels), compared with the same 20% of the labels alone. **Self-supervised pretraining** scored
-  below the ImageNet start.
+- **Semi-supervised training** on pitch improved DeiT-B and AST and gave the scratch-trained CNN small gains
+  (+1.6 points per segment and +1.7 per recording); it did not improve the pre-trained CNNs consistently. Overall,
+  the approach did not produce a consistent gain across models. **Self-supervised pretraining** scored below the
+  ImageNet start.
+- Recording-level confidence bins were compared with empirical accuracy on held-out recordings. This is not a
+  formal calibration evaluation using metrics such as ECE or Brier score.
 
 **Limits.** All recordings come from one YouTube collection; other sources have not been tested. For 25 pieces, two
 versions from the same channel fall into different folds. Differences below 2 points should not be read as real, because
-each run used a single seed. Recording with the microphone has not been tested in the app.
+each run used a single seed. Folds were grouped by video, not by musical piece. Recording with the microphone has not
+been tested in the app.
 
 More: [result tables](results/README.md), [CNN lab notebook](docs/cnn_experiments.md).
 
