@@ -259,7 +259,7 @@ def perde():
                                                  CREPE["fmax"], model=CREPE["model"], return_periodicity=True,
                                                  decoder=torchcrepe.decode.weighted_argmax, batch_size=2048,
                                                  device=cihaz)
-                    per = torchcrepe.filter.median(per, 3)
+                    per = torchcrepe.filter.median(per.float(), 3)  # .float(): torch 2.5 has no half reflection pad
                 f0s.append(f0[0].float().cpu().numpy())
                 guvens.append(per[0].float().cpu().numpy().astype(np.float16))
         np.savez_compressed(hedef, segment_id=alt.segment_id.to_numpy(str), f0=np.stack(f0s), guven=np.stack(guvens))

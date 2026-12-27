@@ -1,49 +1,81 @@
-# Ses Kayıtlarından Makine Öğrenmesi Tabanlı Makam Sınıflandırma
+# Makam-ai-train
 
-YTÜ Bilgisayar Mühendisliği BLM9000 Bitirme Projesi.
-Muhammed Denli, Ahmet Furkan Çınarka. Danışman: Dr. Ahmet Elbir.
+Recognising the **makam** of Turkish music recordings with machine learning.
 
-Türk makam müziği kayıtlarını 20 makama sınıflandırıyoruz. Üç temsil karşılaştırılıyor: mel spektrogram, lineer spektrogram ve perde histogramı (PCD/PD).
+Graduation project (BLM9000), Yıldız Technical University, Department of Computer Engineering.
+Ahmet Furkan Çınarka and Muhammed Denli, advisor Dr. Ahmet Elbir.
 
-## Klasör yapısı
+**Project video:** <https://youtu.be/J-3NZ3tf29o>
+
+The system follows the melody of a recording, measures every pitch from the tonic (karar), and draws the result as a
+2-D pitch image. An image network then names the makam. A small web app shows the three most likely makams and how far
+the answer can be trusted.
+
+## Results
+
+2,705 recordings (179.8 hours) in 20 makams, cut into 18,429 segments of 30 seconds. 5-fold cross-validation, grouped
+by YouTube video. Macro F1 per recording, mean of the five test folds:
+
+| Model | Mel spectrogram | Linear spectrogram | 2-D pitch |
+|---|---|---|---|
+| ResNet-18 | 0.507 | 0.636 | **0.800** |
+| EfficientNet-B0 | 0.479 | 0.510 | 0.799 |
+| CNN trained from scratch | 0.690 | 0.522 | 0.752 |
+| DeiT-B | 0.529 | 0.419 | 0.777 |
+| AST | 0.528 | 0.395 | 0.760 |
+
+![All models and inputs](docs/figures/models_inputs_5fold.png)
+
+- **The pitch image is the best input for every deep model.** ResNet-18 on pitch names the right makam for 80.3% of the
+  recordings.
+- **Classical models** on pitch histograms reach 0.727 (CatBoost); a nearest-neighbour baseline reaches 0.672.
+- **Semi-supervised training** with 20% of the labels helped only the ViTs, by about 2 points (AST and DeiT-B,
+  segment-level pseudo-labels), compared with the same 20% of the labels alone. **Self-supervised pretraining** scored
+  below the ImageNet start.
+
+**Limits.** All recordings come from one YouTube collection; other sources have not been tested. For 25 pieces, two
+versions from the same channel fall into different folds. Differences below 2 points should not be read as real, because
+each run used a single seed. Recording with the microphone has not been tested in the app.
+
+More: [result tables](results/README.md), [CNN lab notebook](docs/cnn_experiments.md).
+
+## Run the app
+
+Python 3.11. Install PyTorch first with the build that matches your GPU (see `requirements.txt`), then:
 
 ```
-kod/makam_veri.py   ön işleme, segmentasyon, spektrogram, perde (CREPE) ve analiz aşamaları
-sekiller/           betiklerin ürettiği şekiller
-requirements.txt
-Veri Seti/          (repoda yok) ham mp3'ler: Veri Seti/Makamlar/<makam>/*.mp3
-```
-
-## Kurulum
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
-# torch'u CUDA sürümünüze göre kurun (komut: https://pytorch.org/get-started/locally/), örn.:
-pip install torch --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt
+python app/server.py
 ```
 
-Test edilen ortam: Python 3.11, torch 2.14 (CUDA 13), librosa 0.11, pandas 3.1, scikit-learn 1.9.
+Open <http://localhost:8000> and upload a recording (mp3, wav, flac or ogg). The five models it needs are in `weights/`.
+Options and checks: [`app/README.md`](app/README.md).
 
-## Veri seti
+## Repeat the experiments
 
-Ses dosyaları telif nedeniyle repoda yok. Betik, kayıtları `Veri Seti/Makamlar/<makam>/` altında bekler. Her dosya adı YouTube video kimliğini köşeli parantez içinde taşımalıdır, örn. `Sanatçı - Eser [0QdBYKl7y-8].mp3`. yt-dlp'nin varsayılan adlandırması bu biçimdedir. Video kimliği, aynı kaydın segmentlerini aynı fold'da tutmak için grup anahtarı olarak kullanılır.
+The audio is not in this repository.
 
-Türetilen veri (16 kHz FLAC, segment listesi, f0 eğrileri, histogramlar) varsayılan olarak `~/makam_veri` altına yazılır. Bu konum `MAKAM_VERI` ortam değişkeniyle değiştirilebilir.
+1. **Prepare the data** from mp3 files in `Veri Seti/Makamlar/<makam>/` (needs a CUDA GPU for CREPE):
+   ```
+   cd kod
+   python makam_veri.py on-isleme     # mp3 -> 16 kHz FLAC
+   python makam_veri.py segment       # segments and folds
+   python makam_veri.py perde         # CREPE pitch, tonic, histograms
+   cd ..
+   python src/export_features.py --stage all --out kaggle_dataset_v2
+   ```
+2. **Train the deep models** on Kaggle with `notebooks/kaggle_cnn.ipynb` and `notebooks/kaggle_vit.ipynb`, or one run at
+   a time with `src/train_cnn.py` (it trains the CNNs and the ViTs).
+3. **Classical models:** `python kod/histogram_modeller.py --katlar kaggle`.
 
-## Çalıştırma
+## Layout
 
-Aşamalar sırayla çalışır ve her biri bir öncekinin çıktısını kullanır. Yarıda kalan bir aşama yeniden çalıştırıldığında kaldığı yerden devam eder.
-
-```bash
-cd kod
-python makam_veri.py on-isleme     # mp3 -> 16 kHz mono FLAC, kayitlar.csv
-python makam_veri.py segment       # 30 sn segmentler + 5 katlı fold'lar, segmentler.csv
-python makam_veri.py spektrogram   # mel/lineer özet ve şekiller
-python makam_veri.py perde         # CREPE ile f0 (GPU), tonik, PCD/PD histogramları
-python makam_veri.py analiz        # makam şablonları ve üç temsilin basit sınıflandırıcıyla kıyası
-python makam_veri.py hepsi         # tümü sırayla
-```
-
-`perde` aşaması GPU ister: RTX 4050'de yaklaşık 2,5 saat sürer, CPU'da pratik değildir.
+| Path | Contents |
+|---|---|
+| `kod/` | data preparation (`makam_veri.py`) and classical models (`histogram_modeller.py`) |
+| `src/` | feature export, training, self-supervised pretraining, per-recording scores, figures |
+| `notebooks/` | Kaggle notebooks for the CNN and ViT runs |
+| `results/` | result tables of all models |
+| `app/` | the web app |
+| `weights/` | the five EfficientNet-B0 pitch models used by the app |
+| `docs/` | figures and the CNN lab notebook |
