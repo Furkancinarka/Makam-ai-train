@@ -41,6 +41,8 @@ CPU, CREPE is the slow step.
 - **The melody:** the analysed 30-second segments side by side, in distance from the karar, each with its own guess.
   Click to listen; during playback a cursor follows the melody and a needle shows the current pitch on the circle.
 - **The progress ring** shows the real stage of the analysis (`GET /progress`).
+- **The footer** (added 27 Dec): the project note and short facts about ilahis slide past, one every 6 seconds,
+  with a next button. The facts are general; they are not about the uploaded recording. They are in `TEXT` (`facts`).
 
 The drawings come from `drawing_data` in `predict.py` and do not affect the prediction. The page needs no internet.
 

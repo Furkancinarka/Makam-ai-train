@@ -125,7 +125,16 @@
   table { border-collapse: collapse; margin: 12px 0; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; padding: 5px 18px 5px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
   th { color: var(--ink); font-weight: 600; }
-  footer { margin-top: auto; padding-top: 26px; color: var(--ink-2); font-size: 14px; }
+  footer { margin-top: auto; padding-top: 26px; color: var(--ink-2); font-size: 14px; display: flex; align-items: flex-start; gap: 14px; }
+  .notes { flex: 1; min-width: 0; display: grid; overflow: hidden; }
+  .notes p { grid-area: 1 / 1; margin: 0; opacity: 0; visibility: hidden; transform: translateX(100%); }
+  .notes p.on { opacity: 1; visibility: visible; transform: none; transition: transform .7s cubic-bezier(.2, .7, .2, 1), opacity .7s; }
+  .notes p.out { transform: translateX(-100%); transition: transform .7s cubic-bezier(.2, .7, .2, 1), opacity .5s, visibility 0s .7s; }
+  .notes b { color: var(--cobalt); font-weight: 600; }
+  .note-nav { display: flex; gap: 4px; }
+  .note-nav button { border: 0; background: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; }
+  .note-nav button:hover { background: var(--tint); }
+  .note-nav svg { width: 13px; height: 13px; fill: var(--cobalt); }
 
   @media (max-width: 900px) {
     .page { grid-template-columns: minmax(0, 1fr); }
@@ -207,7 +216,12 @@
       <details><summary data-t="inNumbers"></summary><div id="numbers"></div></details>
     </section>
 
-    <footer data-t="footer"></footer>
+    <footer>
+      <div class="notes" id="notes"></div>
+      <div class="note-nav">
+        <button id="note-next"><svg viewBox="0 0 20 20"><path d="M6 2 15 10 6 18 4 16 11 10 4 4Z"/></svg></button>
+      </div>
+    </footer>
   </main>
 </div>
 
@@ -251,6 +265,19 @@ const TEXT = {
       `${d.seconds} saniyelik sesten ${d.segments} parça incelendi, bunların ${d.voiced} kadarında belirgin perde var. ` +
       `İnceleme ${d.time} saniye sürdü (${d.cpu ? "işlemci" : "ekran kartı"}).`,
     noServer: "Uygulamanın sunucusuna ulaşılamadı. Sunucu açık mı?",
+    didYouKnow: "Biliyor muydunuz?", noteNext: "Sonraki bilgi",
+    facts: [
+      "“Uyan ey gözlerim gafletten uyan” ilahisinin sözleri, şiirlerinde “Muradî” mahlasını kullanan Osmanlı padişahı III. Murad'a atfedilir.",
+      "“Şol cennetin ırmakları” ilahisinin sözleri Yunus Emre'ye aittir.",
+      "2017 tarihli bir çalışma, Yunus Emre'nin şiirlerinden yapılmış 255 besteyi makam ve usullerine göre sınıflandırdı.",
+      "“Demedim mi” diye bilinen “Güzel âşık cevrimizi”, Pir Sultan Abdal'ın bir nefesidir. Bektaşi geleneğinde ilahinin karşılığına nefes denir.",
+      "“N'oldu bu gönlüm” ilahisinin sözleri Hacı Bayram-ı Velî'ye aittir.",
+      "“Buyruğun tut Rahmân'ın” ilahisinin sözleri Aziz Mahmud Hüdâyî'ye aittir. Hüdâyî şairliğinin yanında dinî eserler de besteledi.",
+      "Segâh makamındaki tekbir ve salât-ı ümmiye, yaygın olarak Buhûrîzâde Mustafa Itrî'ye atfedilir.",
+      "Süleyman Çelebi'nin “Mevlid” diye bilinen Vesîletü'n-necât'ı 1409'da Bursa'da tamamlandı.",
+      "Enderun usulü teravihte namaz ilerledikçe makam değişir; aralarda farklı makamlarda ilahiler ve salavatlar okunur.",
+      "Nâyî Osman Dede (ö. 1729), Mi'râciyye'nin hem sözlerini yazdı hem de bestesini yaptı. Eserin tamamı yaklaşık iki saat sürer.",
+    ],
     footer: "YTÜ bitirme projesi. Model, 20 makamdan 2.705 kayıtla eğitildi; testlerde daha önce duymadığı her 5 kayıttan yaklaşık 4'ünün makamını doğru bildi. Başka kaynaklardan gelen kayıtlarda başarı düşebilir. Ses yalnızca bu bilgisayarda işlenir ve hemen silinir.",
   },
   en: {
@@ -288,6 +315,19 @@ const TEXT = {
       `${d.segments} segment${d.segments > 1 ? "s" : ""} from ${d.seconds} seconds of audio were analysed; ${d.voiced} of that had a clear pitch. ` +
       `The analysis took ${d.time} seconds (${d.cpu ? "CPU" : "GPU"}).`,
     noServer: "Could not reach the app's server. Is it running?",
+    didYouKnow: "Did you know?", noteNext: "Next fact",
+    facts: [
+      "The words of the ilahi (hymn) “Uyan ey gözlerim gafletten uyan” are attributed to the Ottoman sultan Murad III, who wrote poetry under the name Muradî.",
+      "The words of the ilahi “Şol cennetin ırmakları” are by Yunus Emre.",
+      "A 2017 study classified 255 musical settings of Yunus Emre's poems by makam and rhythmic cycle (usul).",
+      "“Güzel âşık cevrimizi”, better known as “Demedim mi”, is a nefes by Pir Sultan Abdal. Nefes is the Bektashi counterpart of the ilahi.",
+      "The words of the ilahi “N'oldu bu gönlüm” are by Hacı Bayram-ı Velî.",
+      "The words of the ilahi “Buyruğun tut Rahmân'ın” are by Aziz Mahmud Hüdâyî, who composed religious music as well as writing poetry.",
+      "The tekbir and the salât-ı ümmiye in makam segâh are widely attributed to Buhûrîzâde Mustafa Itrî.",
+      "Süleyman Çelebi's Vesîletü'n-necât, known simply as the Mevlid, was completed in Bursa in 1409.",
+      "In the Enderun style of teravih prayer the makam changes as the prayer goes on, with ilahis and salavat in different makams in between.",
+      "Nâyî Osman Dede (d. 1729) wrote both the words and the music of the Mi'râciyye. A full performance takes about two hours.",
+    ],
     footer: "YTÜ graduation project. The model was trained on 2,705 recordings of 20 makams; in tests it named the right makam for about 4 out of 5 recordings it had not heard. It may do worse on recordings from other sources. Your audio is processed only on this computer and deleted right after.",
   },
 };
@@ -662,6 +702,27 @@ function numbers() {
     segments: result.segments, voiced: pct(result.voiced, 0), time: num(result.time_s, 1), cpu: result.device === "cpu" });
 }
 
+// ================= footer: the project note and facts about ilahis slide past, one at a time
+let noteAt = 0, noteTimer = 0;
+function renderNotes() {                                 // all notes share one grid cell, so the height never jumps
+  $("notes").replaceChildren(...[t("footer"), ...t("facts")].map((text, i) => {
+    const p = document.createElement("p");
+    if (i) { const b = document.createElement("b"); b.textContent = t("didYouKnow") + " "; p.append(b); }
+    p.append(text);
+    return p;
+  }));
+  $("note-next").setAttribute("aria-label", $("note-next").title = t("noteNext"));
+  showNote(noteAt);
+}
+function showNote(i) {
+  const all = [...$("notes").children], before = noteAt;
+  noteAt = i % all.length;
+  all.forEach((p, k) => { p.className = k === noteAt ? "on" : k === before ? "out" : ""; p.ariaHidden = String(k !== noteAt); });
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => showNote(noteAt + 1), 6000);
+}
+$("note-next").onclick = () => showNote(noteAt + 1);
+
 // ================= language: every visible text is written again, whatever the page is showing
 function setLang(l) {
   lang = l; localStorage.setItem("lang", l);
@@ -669,6 +730,7 @@ function setLang(l) {
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
   document.querySelectorAll("[data-aria]").forEach(e => e.setAttribute("aria-label", t(e.dataset.aria)));
   document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === l));
+  renderNotes();
   $("rec-btn").textContent = t(rec ? "micStop" : recorded ? "micAgain" : "micStart");
   $("play").setAttribute("aria-label", t(au.paused ? "play" : "pause"));
   if (label) $("file-name").textContent = $("file-name").title = label();
